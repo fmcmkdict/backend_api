@@ -1,0 +1,237 @@
+"""
+Auth service — the business logic of registering and logging in.
+
+THE SERVICE LAYER sits between routers and repositories. It enforces the
+rules of your application: "email must be unique", "password must match",
+"new users get the employee role". It uses the repository to read/write and
+uses the security module to hash/verify passwords and mint tokens.
+
+Routers stay thin (just HTTP), repositories stay dumb (just queries), and all
+the real decisions happen here where they're easy to find and test.
+
+Note: we raise FastAPI's HTTPException directly from the service for brevity.
+In a larger codebase you might raise your own domain exceptions and translate
+them to HTTP responses in one place. Either is fine; this keeps the tutorial short.
+"""
+import logging
+import secrets
+from dataclasses import dataclass
+
+from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
+
+from src.core.security import (
+    create_access_token,
+    create_activation_token,
+    create_refresh_token,
+    decode_token,
+    verify_password,
+    hash_password
+)
+from src.models.dept import Department
+from src.models.unit import Unit
+from src.models.user import User
+from src.repositories.user import UserRepository
+from src.schemas.user import UserCreate
+from src.services.onboarding import generate_temp_password
+
+logger = logging.getLogger(__name__)
+
+# New sign-ups get this role by default. The seed script creates it.
+DEFAULT_ROLE = "staff"
+
+
+@dataclass(frozen=True)
+class RegistrationResult:
+    """Created account plus the one-time credential handed back to the admin."""
+
+    user: User
+    temporary_password: str | None = None
+    activation_email_sent: bool = False
+
+
+class AuthService:
+    def __init__(self, users: UserRepository) -> None:
+        self.users = users
+
+    async def register(self, data: UserCreate, created_by_id: int) -> RegistrationResult:
+        """Onboard one staff account from UserCreate.
+
+        A user with an email gets an activation link and an unknown password.
+        A user without an email gets a temporary password that must be changed
+        at next login; that password is returned once so an admin can copy it.
+        """
+        await self._reject_duplicates(data)
+        await self._require_org_units(data)
+
+        if data.email:
+            # Unusable until the activation link sets a password the user chose.
+            plain_password = secrets.token_urlsafe(16)
+            must_change_password = False
+            temporary_password = None
+        else:
+            plain_password = generate_temp_password(12)
+            must_change_password = True
+            temporary_password = plain_password
+
+        user = User(
+            **data.model_dump(),
+            hashed_password=hash_password(plain_password),
+            must_change_password=must_change_password,
+            is_active=True,
+            created_by_id=created_by_id,
+        )
+
+        role = await self.users.get_role_by_name(DEFAULT_ROLE)
+        if role is not None:
+            user.roles.append(role)
+
+        try:
+            user = await self.users.create(user)
+        except IntegrityError:
+            await self.users.db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A user with one of these unique values already exists.",
+            )
+
+        activation_email_sent = False
+        if user.email:
+            activation_email_sent = await self._send_activation_email(user)
+
+        return RegistrationResult(
+            user=user,
+            temporary_password=temporary_password,
+            activation_email_sent=activation_email_sent,
+        )
+
+    async def _reject_duplicates(self, data: UserCreate) -> None:
+        if await self.users.get_by_username(data.username) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A user with this username already exists.",
+            )
+        if data.email and await self.users.get_by_email(data.email) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A user with this email already exists.",
+            )
+        if data.ippis_number and await self.users.get_by_ippi_number(data.ippis_number) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A user with this IPPIS number already exists.",
+            )
+        if data.file_number and await self.users.get_by_file_number(data.file_number) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A user with this file number already exists.",
+            )
+        if data.pfa_pin and await self.users.get_by_pfa_pin(data.pfa_pin) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A user with this PFA PIN already exists.",
+            )
+
+    async def _require_org_units(self, data: UserCreate) -> None:
+        if data.department_id is not None and await self.users.db.get(Department, data.department_id) is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Department does not exist.",
+            )
+        if data.unit_id is not None and await self.users.db.get(Unit, data.unit_id) is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unit does not exist.",
+            )
+
+    async def _send_activation_email(self, user: User) -> bool:
+        if not user.email:
+            return False
+
+        from src.tasks.email import send_activation_email
+
+        try:
+            await send_activation_email.kiq(
+                to_email=user.email,
+                full_name=f"{user.first_name} {user.sur_name}",
+                activation_token=create_activation_token(user.id),
+            )
+        except Exception as exc:
+            logger.warning("Could not enqueue activation email to %s: %s", user.email, exc)
+            return False
+        return True
+
+    async def authenticate(self, username: str, password: str) -> User:
+        """Check credentials and return the user, or raise 401."""
+        user = await self.users.get_by_username(username)
+
+        # Same error whether the username is unknown or the password is wrong —
+        # this avoids telling an attacker which usernames are registered.
+        if user is None or not verify_password(password, user.hashed_password):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Incorrect username or password.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This account is inactive.",
+            )
+        return user
+
+    async def activate_account(self, token: str, password: str) -> User:
+        """Set a password from an onboarding activation token and return the user."""
+        invalid = HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired activation token.",
+        )
+        # decode_token already rejects an expired signature or a forged token.
+        payload = decode_token(token)
+        if payload.get("type") != "activation" or payload.get("sub") is None:
+            raise invalid
+
+        try:
+            user_id = int(payload["sub"])
+        except (TypeError, ValueError):
+            raise invalid
+
+        user = await self.users.get_by_id(user_id)
+        if user is None:
+            raise invalid
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This account is inactive.",
+            )
+
+        user.hashed_password = hash_password(password)
+        user.must_change_password = False
+        return await self.users.save(user)
+
+    async def change_password(
+        self, user: User, current_password: str, new_password: str
+    ) -> User:
+        """Replace the caller's password after they prove they know the current one."""
+        if not verify_password(current_password, user.hashed_password):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Current password is incorrect.",
+            )
+        if verify_password(new_password, user.hashed_password):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="New password must be different from the current password.",
+            )
+
+        user.hashed_password = hash_password(new_password)
+        user.must_change_password = False
+        return await self.users.save(user)
+
+    def issue_tokens(self, user: User) -> tuple[str, str]:
+        """Create a fresh (access, refresh) pair for a user."""
+        return (
+            create_access_token(user_id=user.id),
+            create_refresh_token(user_id=user.id),
+        )

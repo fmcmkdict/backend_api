@@ -1,0 +1,337 @@
+###
+POST http://localhost:8000/api/v1/department
+Content-Type: application/json
+
+{
+  "name": "Audit",
+  "description": "Handles all audit and compliance."
+}
+
+###
+
+GET http://localhost:8000/api/v1/department
+
+###
+
+GET http://localhost:8000/api/v1/department/1
+
+###
+
+PUT http://localhost:8000/api/v1/department/1
+
+###
+
+POST http://localhost:8000/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "sur_name": "Test",
+  "first_name": "User",
+  "username": "testuser1",
+  "email": "testuser1@example.com",
+  "hashed_password": "testpassword1"
+}
+
+###
+
+POST http://localhost:8000/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "username": "testuser1",
+  "hashed_password": "testpassword1"
+}
+
+
+###
+
+GET http://localhost:8000/api/v1/profile/me
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwiZXhwIjoxNzkzNzcwMzcwfQ.RLXI5Nq82UZFNTjrcwbz09x0vTJFDBtKisVkDibEllk
+
+
+###
+# ACCESS CONTROL (roles / permissions) - superuser only
+# Register admin, then run in psql once:
+#   UPDATE users SET is_superuser = true WHERE username = 'admin';
+# Log in as admin and paste the access_token over <ADMIN_TOKEN> below.
+# Ids (1, 2, ...) assume a fresh database - adjust them to match your responses.
+
+###
+
+POST http://localhost:8000/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "sur_name": "Admin",
+  "first_name": "Root",
+  "username": "admin",
+  "email": "admin@example.com",
+  "password": "adminpassword1"
+}
+
+###
+
+POST http://localhost:8000/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "hashed_password": "adminpassword1"
+}
+
+###
+
+POST http://localhost:8000/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "sur_name": "Lovelace",
+  "first_name": "Ada",
+  "username": "ada",
+  "email": "ada@example.com",
+  "password": "adapassword1"
+}
+
+
+
+###
+
+POST http://localhost:8000/api/v1/auth/register
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5NDQ1ODgzMSwiZXhwIjoxNzk0NDYyNDMxfQ.kNU3GzEWstTF_C7JdD0vW0gf9G0pHPrUo5MozG0_9gg
+
+
+{
+  "sur_name": "Turing",
+  "first_name": "Alan",
+  "username": "alan",
+  "email": "alan@example.com",
+  "password": "alanpassword1"
+}
+
+
+
+###
+
+
+POST http://localhost:8000/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "sur_name": "Johnson",
+  "first_name": "Grace",
+  "username": "grace",
+  "email": "grace@example.com",
+  "password": "gracepassword1"
+}
+
+
+###
+
+POST https://fmc-enterprise-backend-production.up.railway.app/api/v1/auth/register
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5NDk5MzgwNSwiZXhwIjoxNzk0OTk3NDA1fQ.gDGfUNgv_4FLu2oWmboD2GJtbX_Mu8_tNLPevFS1Hyg
+
+{
+  "sur_name": "Turing",
+  "first_name": "Alan",
+  "username": "turingalan",
+  "email": "turing@example.com",
+  "password": "alanpassword1"
+}
+
+
+
+###
+
+POST https://fmc-enterprise-backend-production.up.railway.app/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "username": "turingalan",
+  "password": "alanpassword1"
+}
+
+
+
+### create permission
+
+POST https://fmc-enterprise-backend-production.up.railway.app/api/v1/rbac/permissions
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5NDkxMTc0MywiZXhwIjoxNzk0OTE1MzQzfQ.vNgKz_Vum67HPQEJDSwlgePE7Phzp5_teq_xZc6Wn6I
+
+{
+  "name": "permission:remove",
+  "description": "Remove permissions from roles"
+}
+
+
+
+###
+
+POST https://fmc-enterprise-backend-production.up.railway.app/api/v1/units/
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyIiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5NTAxMDk2OCwiZXhwIjoxNzk1MDE0NTY4fQ.izznEVR_Gq5-Ot2mMKqeEfFJaS8bL3nUownz1DyCq9A
+
+{
+"name": "Pension",
+"description":"Hnadles pstaff pension matters",
+"department_id":1
+}
+
+### LOGIN
+
+POST http://localhost:8000/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "username": "ada",
+  "password": "adapassword1"
+}
+
+
+### PERMISSIONS
+
+###
+
+POST http://localhost:8000/api/v1/permissions
+Content-Type: application/json
+Authorization: Bearer <ADMIN_TOKEN>
+
+{
+  "name": "leave:hide",
+  "description": "Hide leave requests"
+}
+
+###
+
+GET http://localhost:8000/api/v1/permissions
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2IiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5Mzk4MTg4MiwiZXhwIjoxNzkzOTgzNjgyfQ.TUmE_-tYBwNXu6xTZq9PVp3H2Es3wmL1esyhsv6yIb8
+
+
+### ROLES
+
+POST https://fmc-enterprise-backend-production.up.railway.app/api/v1/rbac/roles
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5NDkxOTU3NSwiZXhwIjoxNzk0OTIzMTc1fQ.FEQcwLUMj5jtujYTMNhkzK6ankHg_QaAiz1Qgb1fqMo
+
+{
+  "name": "payroll_reviewer",
+  "description": "Payroll management role"
+}
+
+
+###
+
+GET http://localhost:8000/api/v1/roles
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2IiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5Mzk4NDYwMSwiZXhwIjoxNzkzOTg4MjAxfQ.ypaV04AklazEZWU9I6XNzK8j_U81fjUEv7Ii0INNg1M
+
+
+### UPDATE ROLE / PERMISSION (send only the fields to change)
+
+PATCH http://localhost:8000/api/v1/roles/1
+Content-Type: application/json
+Authorization: Bearer <ADMIN_TOKEN>
+
+{
+  "description": "Updated description"
+}
+
+###
+
+PATCH http://localhost:8000/api/v1/permissions/1
+Content-Type: application/json
+Authorization: Bearer <ADMIN_TOKEN>
+
+{
+  "name": "leave:hide",
+  "description": "Hide leave requests"
+}
+
+
+### ROLE <-> PERMISSION
+
+POST http://localhost:8000/api/v1/role-permissions
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2IiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5Mzk4NDYwMSwiZXhwIjoxNzkzOTg4MjAxfQ.ypaV04AklazEZWU9I6XNzK8j_U81fjUEv7Ii0INNg1M
+
+{
+  "role_id": 3,
+  "permission_ids": [1, 2, 3]
+}
+
+###
+
+POST http://localhost:8000/api/v1/role-permissions
+Content-Type: application/json
+Authorization: Bearer <ADMIN_TOKEN>
+
+{
+  "role_id": 2,
+  "permission_ids": [2]
+}
+
+
+### USER <-> ROLE
+
+POST http://localhost:8000/api/v1/user-roles
+Content-Type: application/json
+Authorization: Bearer <ADMIN_TOKEN>
+
+{
+  "user_id": 3,
+  "role_id": 1
+}
+
+
+### ACCESS DENIED (no token -> 401, Ada's token -> 403)
+
+GET http://localhost:8000/api/v1/roles
+
+###
+
+GET http://localhost:8000/api/v1/roles
+Authorization: Bearer <ADA_TOKEN>
+
+
+### CLEAN UP
+
+DELETE http://localhost:8000/api/v1/role-permissions/1/1
+Authorization: Bearer <ADMIN_TOKEN>
+
+###
+
+DELETE http://localhost:8000/api/v1/user-roles/3/1
+Authorization: Bearer <ADMIN_TOKEN>
+
+
+### ONBOARDING (BULK UPLOAD & BATCH TRACKING)
+
+### 1. Download Standard Onboarding CSV Template
+GET http://localhost:8000/api/v1/onboarding/template
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5NTM2MzYxMywiZXhwIjoxNzk1MzY3MjEzfQ.x0uBuDm7PBYuWq8h4kr1DudJIbkVHfIXj3JgGvFnqpk
+
+### 2. Bulk Upload CSV/Excel Staff Records
+POST http://localhost:8000/api/v1/onboarding/bulk-upload
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5NTQ1NDgwMiwiZXhwIjoxNzk1NDU4NDAyfQ.SKvDofTHkvryZgICCjd3yvb87EHrPS6LQ_hyb0_Zxgs
+Content-Type: multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW
+
+------WebKitFormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="file"; filename="sample_staff_onboarding.csv"
+Content-Type: text/csv
+
+< ./sample_staff_onboarding.csv
+------WebKitFormBoundary7MA4YWxkTrZu0gW--
+
+### 3. List Past Onboarding Batches
+GET http://localhost:8000/api/v1/onboarding/batches?skip=0&limit=50
+Authorization: Bearer <ADMIN_TOKEN>
+
+### 4. Get Status and Error Report for Specific Batch
+GET http://localhost:8000/api/v1/onboarding/batches/1
+Authorization: Bearer <ADMIN_TOKEN>
+
+### 5. Resend Activation Email to User
+POST http://localhost:8000/api/v1/onboarding/users/1/resend-activation
+Authorization: Bearer <ADMIN_TOKEN>
