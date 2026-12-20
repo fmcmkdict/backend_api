@@ -61,6 +61,17 @@ class AuthService:
         A user without an email gets a temporary password that must be changed
         at next login; that password is returned once so an admin can copy it.
         """
+        return await self._register(data, created_by_id=created_by_id)
+
+    async def register_demo_user(self, data: UserCreate) -> RegistrationResult:
+        """Create a demo account without an authenticated creating user."""
+        return await self._register(data, created_by_id=None)
+
+    async def _register(
+        self,
+        data: UserCreate,
+        created_by_id: int | None,
+    ) -> RegistrationResult:
         await self._reject_duplicates(data)
         await self._require_org_units(data)
 
@@ -87,7 +98,10 @@ class AuthService:
             user.roles.append(role)
 
         try:
-            user = await self.users.create(user)
+            if created_by_id is None:
+                user = await self.users.create_demo_user(user)
+            else:
+                user = await self.users.create(user)
         except IntegrityError:
             await self.users.db.rollback()
             raise HTTPException(

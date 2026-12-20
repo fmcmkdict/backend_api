@@ -77,6 +77,10 @@ class UserRepository:
         await self.db.refresh(user)  # reload DB-generated fields (id, created_at)
         return user
 
+    async def create_demo_user(self, user: User) -> User:
+        user.created_by_id = None
+        return await self.create(user)
+
     async def save(self, user: User) -> User:
         await self.db.commit()
         await self.db.refresh(user)

@@ -110,6 +110,7 @@ Common status codes:
 | Method | Endpoint Path | Summary | Auth / Permissions Required |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/auth/register` | Register new user account | Role `system_admin` & Permission `user:manage` |
+| `POST` | `/api/v1/auth/demo_user_register` | Register a demo user without creator attribution | Public (No Auth) |
 | `POST` | `/api/v1/auth/login` | Authenticate user & issue tokens | Public (No Auth) |
 | `POST` | `/api/v1/auth/refresh` | Issue new access token using refresh token | Public (No Auth) |
 | `GET` | `/api/v1/rbac/permissions` | List all permissions | Role `system_admin` & Permission `user:manage` |
@@ -214,6 +215,18 @@ Creates a new user record in the database. Returns the newly created user withou
 - **`401 Unauthorized`**: Missing or invalid Bearer token.
 - **`403 Forbidden`**: Caller lacks `system_admin` role or `user:manage` permission.
 - **`409 Conflict`**: `"A user with this username already exists."`
+- **`422 Unprocessable Entity`**: Request validation error.
+
+---
+
+### POST `/api/v1/auth/demo_user_register`
+Creates a demo user using the same `UserCreate` payload and onboarding behavior as `/auth/register`, but does not require an authenticated user and stores `created_by_id` as null. This public endpoint is intended for creating the system's default demo user.
+
+- **HTTP Method**: `POST`
+- **Requires Authentication**: No (Public)
+- **Request Payload**: Same `UserCreate` schema as `/api/v1/auth/register`.
+- **Response**: `201 Created` with the `UserOnboardRead` response, including a temporary password when no email is provided.
+- **`409 Conflict`**: A user with one of the supplied unique values already exists.
 - **`422 Unprocessable Entity`**: Request validation error.
 
 ---
