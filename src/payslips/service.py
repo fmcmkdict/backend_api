@@ -86,6 +86,7 @@ from src.payslips.schemas import (
     BatchRead,
     ErrorRead,
     PageGroupRead,
+    PayslipList,
     PayslipPage,
     PayslipRead,
     ProgressRead,
@@ -528,25 +529,13 @@ class PayslipService:
         await self._enqueue_purge(batch.id)
         return batch
 
-    async def list_mine(
-        self,
-        actor: User,
-        *,
-        year: int | None,
-        month: int | None,
-        page: int,
-        page_size: int,
-    ) -> PayslipPage:
-        page, page_size = clamp_page(page, page_size)
-        rows, total = await self.repo.list_my_payslips(
-            actor.id, year=year, month=month, page=page, page_size=page_size
-        )
+    async def list_mine(self, actor: User) -> PayslipList:
+        """Every published payslip belonging to the actor, newest period first."""
+        rows = await self.repo.list_my_payslips(actor.id)
         emails = await self.repo.email_status_for([row.id for row in rows])
-        return PayslipPage(
+        return PayslipList(
             items=[self._payslip_read(row, emails.get(row.id)) for row in rows],
-            total=total,
-            page=page,
-            page_size=page_size,
+            total=len(rows),
         )
 
     async def get_for_actor(self, actor: User, payslip_id: uuid.UUID, *, admin: bool, ip: str | None) -> PayslipRead:

@@ -19,6 +19,7 @@ from src.payslips.schemas import (
     BatchRead,
     NotificationPreference,
     NotificationPreferenceRead,
+    PayslipList,
     PayslipPage,
     PayslipRead,
     ProgressRead,
@@ -263,18 +264,13 @@ async def delete_batch(
     await service.delete_batch(actor, batch_id, _ip(request))
 
 
-@router.get("/me", response_model=PayslipPage)
+@router.get("/me", response_model=PayslipList)
 async def list_my_payslips(
     service: PayslipSvc,
     actor: CurrentUser,
-    year: int | None = None,
-    month: int | None = None,
-    page: int = 1,
-    page_size: int = 20,
-) -> PayslipPage:
-    return await service.list_mine(
-        actor, year=year, month=month, page=page, page_size=page_size
-    )
+) -> PayslipList:
+    """Return every published payslip for the logged-in user, newest period first."""
+    return await service.list_mine(actor)
 
 
 @router.patch("/me/notifications", response_model=NotificationPreferenceRead)

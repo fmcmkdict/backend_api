@@ -79,6 +79,22 @@ async def register(
     )
 
 
+@router.post("/demo_user_register", response_model=UserOnboardRead, status_code=status.HTTP_201_CREATED)
+async def demo_user_register(
+    data: UserCreate,
+    service: AuthServiceDep,
+) -> UserOnboardRead:
+    """Create a demo account without requiring an authenticated creator."""
+    result = await service.register_demo_user(data)
+    onboarded = UserOnboardRead.model_validate(result.user)
+    return onboarded.model_copy(
+        update={
+            "temporary_password": result.temporary_password,
+            "activation_email_sent": result.activation_email_sent,
+        }
+    )
+
+
 @router.post("/login", response_model=AuthStatus)
 # @limiter.limit(settings.RATE_LIMIT_LOGIN)
 async def login(

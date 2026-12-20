@@ -293,32 +293,15 @@ class PayslipRepository:
         )
         return list(result.scalars().all())
 
-    async def list_my_payslips(
-        self,
-        user_id: int,
-        *,
-        year: int | None,
-        month: int | None,
-        page: int,
-        page_size: int,
-    ) -> tuple[list[Payslip], int]:
-        filters = [Payslip.user_id == user_id, Payslip.status == PAYSLIP_PUBLISHED]
-        if year is not None:
-            filters.append(PayslipBatch.payroll_year == year)
-        if month is not None:
-            filters.append(PayslipBatch.payroll_month == month)
-        total = await self.db.scalar(
-            select(func.count()).select_from(Payslip).join(PayslipBatch).where(*filters)
-        )
+    async def list_my_payslips(self, user_id: int) -> list[Payslip]:
+        """Every published payslip owned by the user, newest payroll period first."""
         result = await self.db.execute(
             select(Payslip)
             .join(PayslipBatch)
-            .where(*filters)
+            .where(Payslip.user_id == user_id, Payslip.status == PAYSLIP_PUBLISHED)
             .order_by(PayslipBatch.payroll_year.desc(), PayslipBatch.payroll_month.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
         )
-        return list(result.scalars().all()), int(total or 0)
+        return list(result.scalars().all())
 
     async def list_admin_payslips(
         self,
