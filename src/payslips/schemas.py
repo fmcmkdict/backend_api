@@ -113,6 +113,13 @@ class PayslipPage(BaseModel):
     page_size: int
 
 
+class PayslipList(BaseModel):
+    """An unpaginated set of payslips, used by the staff-facing endpoint."""
+
+    items: list[PayslipRead]
+    total: int
+
+
 class ProgressRead(BaseModel):
     batch_id: uuid.UUID
     status: str
