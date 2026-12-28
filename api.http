@@ -332,6 +332,92 @@ Authorization: Bearer <ADMIN_TOKEN>
 GET http://localhost:8000/api/v1/onboarding/batches/1
 Authorization: Bearer <ADMIN_TOKEN>
 
-### 5. Resend Activation Email to User
+### 5. Activation totals (add ?batch_id=1 to scope the dashboard)
+GET http://localhost:8000/api/v1/onboarding/activation-summary
+Cookie: access_token=<ADMIN_SESSION_COOKIE>
+
+### 6. List accounts with a usable invitation (optional batch_id and status)
+GET http://localhost:8000/api/v1/onboarding/activations?status=PENDING&has_valid_token=true&skip=0&limit=50
+Cookie: access_token=<ADMIN_SESSION_COOKIE>
+
+### 7. Activation progress for one bulk upload
+GET http://localhost:8000/api/v1/onboarding/batches/1/activation-summary
+Cookie: access_token=<ADMIN_SESSION_COOKIE>
+
+### 8. Inspect one account
+GET http://localhost:8000/api/v1/onboarding/users/1/activation-status
+Cookie: access_token=<ADMIN_SESSION_COOKIE>
+
+### 9. Replace the current invitation (invalidates the prior link)
 POST http://localhost:8000/api/v1/onboarding/users/1/resend-activation
-Authorization: Bearer <ADMIN_TOKEN>
+Origin: http://localhost:3000
+Cookie: access_token=<ADMIN_SESSION_COOKIE>
+
+### 10. Complete activation from the frontend link
+POST http://localhost:8000/api/v1/auth/activate
+Origin: http://localhost:3000
+Content-Type: application/json
+
+{
+  "token": "<TOKEN_FROM_EMAIL>",
+  "password": "<CHOSEN_PASSWORD>"
+}
+
+### 11. Issue one temporary password after in-person verification.
+# Copy the response once for private handover. Do not save credentials in case notes.
+# For UNKNOWN accounts a superuser must also confirm "legacy_reviewed": true.
+POST http://localhost:8000/api/v1/onboarding/users/42/issue-temporary-password
+Origin: http://localhost:3000
+Cookie: access_token=<ADMIN_SESSION_COOKIE>
+Content-Type: application/json
+
+{
+  "identity_verified": true,
+  "reason": "HR-12345, staff identity verified in person"
+}
+
+### 12. Alternative: replace the address and queue a new seven-day link.
+# On 503 the address is saved. Retry with resend-activation.
+POST http://localhost:8000/api/v1/onboarding/users/42/change-activation-email
+Origin: http://localhost:3000
+Cookie: access_token=<ADMIN_SESSION_COOKIE>
+Content-Type: application/json
+
+{
+  "email": "verified.staff@example.org",
+  "identity_verified": true,
+  "reason": "HR-12345, staff confirmed replacement address in person"
+}
+
+### 13. Staff login in a separate session. Read must_change_password and keep the cookies.
+POST http://localhost:8000/api/v1/auth/login
+Origin: http://localhost:3000
+Content-Type: application/json
+
+{
+  "username": "<STAFF_USERNAME>",
+  "password": "<TEMPORARY_PASSWORD>"
+}
+
+### 14. Staff must change the password in the same session before the 24-hour deadline.
+POST http://localhost:8000/api/v1/auth/change-password
+Origin: http://localhost:3000
+Content-Type: application/json
+
+{
+  "current_password": "<TEMPORARY_PASSWORD>",
+  "new_password": "<PRIVATE_PASSWORD>"
+}
+
+### USER DIRECTORY
+### First page. Default limit is 5.
+GET http://localhost:8000/api/v1/users/users
+Origin: http://localhost:3000
+
+### Second page.
+GET http://localhost:8000/api/v1/users/users?skip=5&limit=5
+Origin: http://localhost:3000
+
+### Search by name, username, email, IPPIS number or file number.
+GET http://localhost:8000/api/v1/users/users?search=doe&limit=10
+Origin: http://localhost:3000

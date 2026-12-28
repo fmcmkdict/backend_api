@@ -2,13 +2,16 @@
 
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
 from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
     Integer,
+    Index,
     String,
     Text,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,6 +23,38 @@ if TYPE_CHECKING:
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+class AccountActivationToken(Base):
+    __tablename__ = "account_activation_tokens"
+    __table_args__ = (
+        Index("uq_current_activation", "user_id", unique=True,
+              postgresql_where=text("revoked_at IS NULL"),
+              sqlite_where=text("revoked_at IS NULL")),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    issued_to: Mapped[str] = mapped_column(String(255))
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OnboardingRecovery(Base):
+    """Keep the acting and target IDs even if either account is later deleted."""
+    __tablename__ = "onboarding_recoveries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    admin_id: Mapped[int] = mapped_column(index=True)
+    action: Mapped[str] = mapped_column(String(40))
+    reason: Mapped[str] = mapped_column(String(500))
+    previous_method: Mapped[str] = mapped_column(String(24))
+    legacy_reviewed: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class OnboardingBatch(Base):
@@ -55,7 +90,7 @@ class OnboardingBatch(Base):
         DateTime(timezone=True), nullable=True
     )
 
-    uploader: Mapped["User | None"] = relationship("User", lazy="selectin")
+    uploader: Mapped["User | None"] = relationship("User", foreign_keys=[uploaded_by_id], lazy="selectin")
     errors: Mapped[list["OnboardingError"]] = relationship(
         "OnboardingError",
         back_populates="batch",

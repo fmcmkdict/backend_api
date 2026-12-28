@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from src.models.dept import Department
+    from src.models.onboarding import AccountActivationToken
     from src.models.role import Role
     from src.models.unit import Unit
     from src.payslips.models import Payslip
@@ -44,6 +45,17 @@ class User(Base):
     date_of_confirmation: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     date_of_last_promotion: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     hashed_password: Mapped[str] = mapped_column(String(255))
+    activation_method: Mapped[str] = mapped_column(String(24), server_default="UNKNOWN")
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    session_version: Mapped[int] = mapped_column(Integer, server_default="0")
+    temporary_password_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    temporary_password_claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    activation_tokens: Mapped[list["AccountActivationToken"]] = relationship(
+        lazy="raise", passive_deletes=True
+    )
+    onboarding_batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("onboarding_batches.id", ondelete="SET NULL"), index=True
+    )
 
     department_id: Mapped[int | None] = mapped_column(
         ForeignKey("departments.id", ondelete="SET NULL"),

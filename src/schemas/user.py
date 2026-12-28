@@ -115,10 +115,25 @@ class UserRead(UserBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class UserPage(BaseModel):
+    """One page of users. `total` counts every user matching the search."""
+
+    total: int
+    items: list[UserRead]
+
+
 class UserMeRead(UserRead):
     role_names: list[str]
     permission_names: list[str]
     workspaces: list[WorkspaceSummary] = Field(default_factory=list)
+
+
+class UserAccessRead(UserRead):
+    """User lookup response including IPPIS number, roles, and flattened permissions."""
+
+    ippis_number: str | None = None
+    role_names: list[str] = Field(default_factory=list)
+    permission_names: list[str] = Field(default_factory=list)
 
 
 class UserOnboardRead(UserRead):

@@ -1,33 +1,43 @@
 """Endpoints for user onboarding and bulk spreadsheet uploads."""
 
 from typing import Annotated
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 
 from src.core.deps import (
     AsyncDbSession,
     CurrentUser,
     get_onboarding_service,
-    require_permission,
     require_role_and_permission,
 )
-from src.core.security import create_activation_token
 from src.core.storage import upload_raw_file
 from src.models.onboarding import OnboardingBatch
-from src.models.user import User
+from src.repositories.activation import ActivationRepository
 from src.schemas.onboarding import (
+    ActivationPage,
+    ActivationRead,
+    ActivationResend,
+    ActivationStatus,
+    ActivationSummary,
+    ChangeActivationEmail,
+    RecoveryRequest,
+    TemporaryPasswordIssued,
     BulkUploadResponse,
     OnboardingBatchDetail,
     OnboardingBatchRead,
 )
+from src.services.activation import change_activation_email, issue_temporary_password, resend_activation
 from src.services.onboarding import OnboardingService
-from src.tasks.email import send_activation_email
 from src.tasks.onboarding import process_bulk_onboarding
 
 router = APIRouter(prefix="/onboarding", tags=["onboarding"])
 
 OnboardingServiceDep = Annotated[OnboardingService, Depends(get_onboarding_service)]
-# OnboardingAccess = Annotated[CurrentUser, Depends(require_permission("user:manage"))]
-OnboardingRolePermissionAccess = Annotated[CurrentUser, Depends(require_role_and_permission(["system_admin", "super_admin","hr_admin"],["user:manage"]))]
+OnboardingRolePermissionAccess = Annotated[
+    CurrentUser,
+    Depends(require_role_and_permission(
+        ["system_admin", "super_admin", "hr_admin"], ["user:manage"]
+    )),
+]
 
 ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xls"}
 MAX_FILE_SIZE = 15 * 1024 * 1024  # 15 MB
@@ -142,30 +152,78 @@ async def get_onboarding_batch(
     return batch
 
 
+@router.get("/activation-summary")
+async def activation_summary(
+    db: AsyncDbSession,
+    _: OnboardingRolePermissionAccess,
+    batch_id: int | None = Query(None, gt=0),
+) -> ActivationSummary:
+    """Count accounts in each state and currently usable invitations."""
+    return await ActivationRepository(db).summary(batch_id)
+
+
+@router.get("/batches/{batch_id}/activation-summary")
+async def batch_activation_summary(
+    batch_id: int,
+    db: AsyncDbSession,
+    _: OnboardingRolePermissionAccess,
+) -> ActivationSummary:
+    return await ActivationRepository(db).summary(batch_id)
+
+
+@router.get("/activations")
+async def list_activations(
+    db: AsyncDbSession,
+    _: OnboardingRolePermissionAccess,
+    status: ActivationStatus | None = None,
+    has_valid_token: bool | None = None,
+    batch_id: int | None = Query(None, gt=0),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+) -> ActivationPage:
+    return await ActivationRepository(db).list_accounts(
+        batch_id, status, skip, limit, has_valid_token
+    )
+
+
+@router.get("/users/{user_id}/activation-status")
+async def user_activation_status(
+    user_id: int,
+    db: AsyncDbSession,
+    _: OnboardingRolePermissionAccess,
+) -> ActivationRead:
+    return await ActivationRepository(db).get_account(user_id)
+
+
 @router.post("/users/{user_id}/resend-activation")
 async def resend_activation_email(
     user_id: int,
     db: AsyncDbSession,
     _: OnboardingRolePermissionAccess,
-) -> dict[str, str]:
-    """Resend account activation email to an onboarded user."""
-    user = await db.get(User, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"User with ID {user_id} not found.",
-        )
-    if not user.email:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"User with ID {user_id} has no registered email address.",
-        )
+) -> ActivationResend:
+    """Replace the current link for an eligible, unactivated account."""
+    return await resend_activation(db, user_id)
 
-    token = create_activation_token(user.id)
-    full_name = f"{user.first_name} {user.sur_name}"
-    await send_activation_email.kiq(
-        to_email=user.email,
-        full_name=full_name,
-        activation_token=token,
-    )
-    return {"message": f"Activation email dispatched to {user.email}"}
+
+@router.post("/users/{user_id}/issue-temporary-password")
+async def issue_onboarding_password(
+    user_id: int,
+    data: RecoveryRequest,
+    db: AsyncDbSession,
+    admin: OnboardingRolePermissionAccess,
+    response: Response,
+) -> TemporaryPasswordIssued:
+    """Return a 24-hour password once for verified, private handover to the user."""
+    response.headers["Cache-Control"] = "no-store"
+    return await issue_temporary_password(db, user_id, admin, data)
+
+
+@router.post("/users/{user_id}/change-activation-email")
+async def replace_activation_email(
+    user_id: int,
+    data: ChangeActivationEmail,
+    db: AsyncDbSession,
+    admin: OnboardingRolePermissionAccess,
+) -> ActivationResend:
+    """Replace an inaccessible email address and queue a new setup link."""
+    return await change_activation_email(db, user_id, admin, data)

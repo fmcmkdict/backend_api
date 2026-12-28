@@ -58,9 +58,14 @@ class RbacService:
                 detail="Could not create role"
             )
 
-    async def update_role(self, name: str, data: RoleUpdate) -> Role:
-        role = await self._get_role(name)
-        return await self.repository.update_role(role, data.description)
+    async def update_role_by_id(self, role_id: int, data: RoleUpdate) -> Role:
+        role = await self.repository.update_role_by_id(role_id, data.description)
+        if role is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                f"Role with ID {role_id} not found",
+            )
+        return role
 
     async def delete_role(self, name: str) -> None:
         await self.repository.delete_role(await self._get_role(name))

@@ -10,8 +10,9 @@ Why bother? Because it isolates all your SQLAlchemy queries in one place. If
 you later change how users are stored, only this file changes. Services and
 routers keep calling `get_by_email(...)` and never see a single query.
 """
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from starlette.exceptions import HTTPException
 
 from src.models.role import Role
@@ -55,6 +56,14 @@ class UserRepository:
         # scalar_one_or_none returns the single User, or None if not found.
         return result.scalar_one_or_none()
 
+    async def get_by_ippis_with_roles(self, ippis_number: str) -> User | None:
+        result = await self.db.execute(
+            select(User)
+            .options(selectinload(User.roles).selectinload(Role.permissions))
+            .where(func.lower(User.ippis_number) == ippis_number.lower())
+        )
+        return result.scalar_one_or_none()
+
     async def get_by_email(self, email: str) -> User | None:
         result = await self.db.execute(select(User).where(User.email == email.lower()))
         return result.scalar_one_or_none()
@@ -67,9 +76,54 @@ class UserRepository:
         result = await self.db.execute(select(User).where(User.pfa_pin == pfa_pin))
         return result.scalar_one_or_none()
 
-    async def list_all(self) -> list[User]:
-        result = await self.db.execute(select(User).order_by("sur_name"))
-        return list(result.scalars().all())
+    # The staff table grows to thousands of rows, so the list is never fetched
+    # whole: the caller gets one page plus the total that matches the filter.
+    SEARCHABLE_COLUMNS = (
+        User.sur_name,
+        User.first_name,
+        User.other_name,
+        User.username,
+        User.email,
+        User.ippis_number,
+        User.file_number,
+    )
+
+    @staticmethod
+    def _search_condition(search: str):
+        """Case-insensitive partial match on the fields an admin would type.
+
+        LIKE wildcards in the term are escaped, so a search for "50%" looks for
+        that text instead of matching every row.
+        """
+        escaped = search.translate(str.maketrans({"\\": r"\\", "%": r"\%", "_": r"\_"}))
+        pattern = f"%{escaped}%"
+        return or_(
+            *(column.ilike(pattern, escape="\\")
+              for column in UserRepository.SEARCHABLE_COLUMNS)
+        )
+
+    async def list_page(
+        self,
+        *,
+        search: str | None = None,
+        skip: int = 0,
+        limit: int = 5,
+    ) -> tuple[int, list[User]]:
+        """Return the total number of matching users and one page of them."""
+        conditions = [self._search_condition(search)] if search else []
+
+        total = await self.db.scalar(
+            select(func.count()).select_from(User).where(*conditions)
+        )
+        result = await self.db.execute(
+            select(User)
+            .where(*conditions)
+            # id breaks ties so a row never shifts between pages.
+            .order_by(User.sur_name, User.first_name, User.id)
+            .offset(skip)
+            .limit(limit)
+        )
+        return total or 0, list(result.scalars().all())
 
     async def create(self, user: User) -> User:
         self.db.add(user)
@@ -102,6 +156,12 @@ class UserRepository:
 
     async def add_roles(self, user: User, roles: list[Role]) -> User:
         user.roles.extend(roles)
+        await self.db.commit()
+        await self.db.refresh(user)
+        return user
+
+    async def remove_role(self, user: User, role: Role) -> User:
+        user.roles.remove(role)
         await self.db.commit()
         await self.db.refresh(user)
         return user

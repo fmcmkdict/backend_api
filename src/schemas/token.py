@@ -22,6 +22,10 @@ class AuthStatus(BaseModel):
     message: str
 
 
+class LoginStatus(AuthStatus):
+    must_change_password: bool
+
+
 class ActivateAccountRequest(BaseModel):
     """Body the client sends to set a password from an onboarding activation link."""
     token: str

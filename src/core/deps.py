@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.database import get_db
-from src.core.security import decode_token
+from src.core.security import decode_token, utc_now
 from src.models.user import User
 from src.repositories.onboarding import OnboardingRepository
 from src.repositories.rbac import RbacRepository
@@ -125,7 +125,11 @@ async def get_current_user(
 
     # 4. Load the user from the database (so a deleted user can't keep access).
     user = await UserRepository(db).get_by_id(int(payload.get("sub")))
-    if user is None:
+    if user is None or payload.get("sv", 0) != user.session_version:
+        raise credentials_error
+    if user.activation_method == "EMAIL_TOKEN" and not user.activated_at:
+        raise credentials_error
+    if user.temporary_password_expires_at and user.temporary_password_expires_at <= utc_now():
         raise credentials_error
     return user
 
