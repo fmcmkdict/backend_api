@@ -3,7 +3,7 @@ Users router — admin-style endpoints, guarded by permissions/roles.
 """
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from src.core.deps import (
     ActiveUser,
@@ -16,7 +16,13 @@ from src.core.deps import (
 )
 from src.payslips.schemas import NotificationPreference, NotificationPreferenceRead
 from src.payslips.service import PayslipService
-from src.schemas.user import UserMeRead, UserRead, UserRoleAssignment
+from src.schemas.user import (
+    UserAccessRead,
+    UserMeRead,
+    UserPage,
+    UserRead,
+    UserRoleAssignment,
+)
 from src.schemas.workspace import WorkspaceSummary
 from src.services.user import UserService
 from src.services.workspace import WorkspaceService
@@ -65,14 +71,38 @@ async def update_payslip_notifications(
     return NotificationPreferenceRead(payslip_email_opt_in=enabled)
 
 
-@router.get("/users", response_model=list[UserRead])
+@router.get("", response_model=UserPage)
 async def list_users(
     service: UserServiceDep,
     _: Annotated[CurrentUser, Depends(require_permission("user:manage"))],
-    skip: int = 0,
-    limit: int = 100,
-) -> list[UserRead]:
-    return await service.list_users(skip=skip, limit=limit)
+    search: str | None = Query(
+        None,
+        max_length=100,
+        description=(
+            "Partial, case-insensitive match on surname, first name, other name, "
+            "username, email, IPPIS number or file number. Blank means unfiltered, "
+            "so a cleared search box needs no special case in the client."
+        ),
+    ),
+    skip: int = Query(0, ge=0, description="Users to skip before the page starts."),
+    limit: int = Query(5, ge=1, le=100, description="Users per page."),
+) -> UserPage:
+    """List users, one page at a time, with an optional search term.
+
+    `total` is the number of users matching `search`, not the page size, so the
+    client can page through the directory without ever fetching every staff row.
+    """
+    return await service.list_users(search=search, skip=skip, limit=limit)
+
+
+@router.get("/search", response_model=UserAccessRead)
+async def search_user_by_ippis(
+    service: UserServiceDep,
+    _: Annotated[CurrentUser, Depends(require_permission("user:manage"))],
+    ippis_number: str = Query(..., min_length=1, max_length=100, description="User IPPIS number."),
+) -> UserAccessRead:
+    """Find a user by IPPIS number and return their roles and permissions."""
+    return await service.get_by_ippis(ippis_number)
 
 
 @router.get("/{user_id}", response_model=UserRead)

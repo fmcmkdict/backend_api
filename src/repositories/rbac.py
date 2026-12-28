@@ -1,9 +1,14 @@
 """Database access for permissions and roles."""
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.permission import Permission
 from src.models.role import Role
+
+# Roles the application depends on and that must never be removed.
+# "staff" is the default role assigned to every new user at registration.
+PROTECTED_ROLES = frozenset({"staff", "system_admin"})
 
 
 class RbacRepository:
@@ -58,13 +63,21 @@ class RbacRepository:
         await self.db.refresh(role)
         return role
 
-    async def update_role(self, role: Role, description: str | None) -> Role:
+    async def update_role_by_id(self, role_id: int, description: str | None) -> Role | None:
+        role = await self.get_role_by_id(role_id)
+        if role is None:
+            return None
         role.description = description
         await self.db.commit()
         await self.db.refresh(role)
         return role
 
     async def delete_role(self, role: Role) -> None:
+        if role.name in PROTECTED_ROLES:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"The '{role.name}' role is reserved and cannot be deleted.",
+            )
         await self.db.delete(role)
         await self.db.commit()
 

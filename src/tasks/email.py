@@ -1,12 +1,19 @@
 """Taskiq tasks for asynchronous email dispatching using the Mailtrap API."""
 
 import logging
+from html import escape
+from uuid import UUID
 
 from mailtrap.exceptions import MailtrapError
+from sqlalchemy import select, update
 
 from src.core.config import settings
+from src.core.database import asyncSessionLocal
 from src.core.email import mailtrap_client
+from src.core.security import create_activation_token, utc_now
 from src.core.taskiq import broker
+from src.models.onboarding import AccountActivationToken
+from src.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -17,12 +24,27 @@ logger = logging.getLogger(__name__)
     retry_on_error=True,
     retry_count=5,
 )
-async def send_activation_email(
-    to_email: str,
-    full_name: str,
-    activation_token: str,
-) -> None:
-    """Dispatches user account activation email with the Mailtrap API."""
+async def send_activation_email(invitation_id: str) -> None:
+    """Skip stale jobs and keep the bearer credential out of Redis."""
+    invitation = AccountActivationToken
+    token_id = UUID(invitation_id)
+    async with asyncSessionLocal() as db:
+        recipient = (await db.execute(
+            select(User.email, User.first_name, User.sur_name)
+            .join(invitation, invitation.user_id == User.id)
+            .where(
+                invitation.id == token_id, invitation.sent_at.is_(None),
+                invitation.used_at.is_(None), invitation.revoked_at.is_(None),
+                invitation.expires_at > utc_now(), invitation.issued_to == User.email,
+                User.is_active.is_(True), User.activated_at.is_(None),
+                User.activation_method == "EMAIL_TOKEN",
+            )
+        )).one_or_none()
+    if not recipient:
+        return
+    to_email, first_name, sur_name = recipient
+    full_name = f"{first_name} {sur_name}"
+    activation_token = create_activation_token(token_id)
     activation_link = (
         f"{settings.frontend_url.rstrip('/')}{settings.api_prefix}/auth/activate"
         f"?token={activation_token}"
@@ -33,7 +55,7 @@ async def send_activation_email(
     <html>
     <head><meta charset="utf-8"></head>
     <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <h2 style="color: #1e3a8a;">Welcome to ALIS, {full_name}!</h2>
+        <h2 style="color: #1e3a8a;">Welcome to ALIS, {escape(full_name)}!</h2>
         <p>Your staff account has been created on the Automated Leave & Information System (ALIS).</p>
         <p>Please click the button below to set up your password and access your staff profile and payslips:</p>
         <p style="margin: 25px 0;">
@@ -61,13 +83,19 @@ This link is valid for 7 days.
 """
 
     try:
-        await mailtrap_client.send_email(
+        result = await mailtrap_client.send_email(
             to_email=to_email,
             subject="Activate your ALIS Staff Account",
             html_body=html_content,
             text_body=text_content,
         )
-        logger.info(f"Activation email dispatched to {to_email}")
-    except (OSError, RuntimeError, MailtrapError) as exc:
-        logger.error(f"Mailtrap delivery error for {to_email}: {exc}")
-        raise
+    except (OSError, RuntimeError, MailtrapError):
+        logger.error("Activation delivery failed for invitation %s", invitation_id)
+        raise RuntimeError("Activation delivery failed") from None
+    if result.get("message_ids") == [] and settings.dev:
+        return
+    async with asyncSessionLocal() as db:
+        await db.execute(update(invitation).where(
+            invitation.id == token_id, invitation.sent_at.is_(None)
+        ).values(sent_at=utc_now()))
+        await db.commit()

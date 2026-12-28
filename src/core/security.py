@@ -18,7 +18,8 @@ from pwdlib import PasswordHash
 import jwt
 from src.core.config import settings
 from datetime import datetime, timedelta, timezone
-import uuid
+import hmac
+from uuid import UUID
 from typing import Any
 
 
@@ -46,10 +47,11 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 # ---------------------------------------------------------------------------
 # helper for creating access and refresh tokens. We use this internally 
 # so we don't repeat the same
-def _create_token(subject: str, token_type: str, expires_delta: timedelta) -> str:
+def _create_token(subject: str, token_type: str, expires_delta: timedelta, session_version: int) -> str:
     """Internal helper that builds and signs a JWT."""
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
+        "sv": session_version,
         "sub": subject,          # who the token belongs to (we use the user id)
         "type": token_type,      # "access" or "refresh"
         "iat": now,              # issued-at
@@ -59,30 +61,44 @@ def _create_token(subject: str, token_type: str, expires_delta: timedelta) -> st
 
 
 # create access token
-def create_access_token(user_id: str | int) -> str:
+def create_access_token(user_id: str | int, session_version: int = 0) -> str:
     """Short-lived token sent on every request to access protected endpoints."""
     return _create_token(
         str(user_id), 
         "access", 
-        timedelta(minutes=settings.access_token_expire_minutes)
+        timedelta(minutes=settings.access_token_expire_minutes),
+        session_version,
         )
     
 
-def create_refresh_token(user_id: str | int) -> str:
+def create_refresh_token(user_id: str | int, session_version: int = 0) -> str:
     """Long-lived token sent only to the refresh endpoint to get a new access token."""
     return _create_token(
         str(user_id), 
         "refresh", 
-        timedelta(days=settings.refresh_token_expire_days)
+        timedelta(days=settings.refresh_token_expire_days),
+        session_version,
         )   
     
-def create_activation_token(user_id: str | int) -> str:
-    """7-day activation token sent for new user onboarding and password setup."""
-    return _create_token(
-        str(user_id),
-        "activation",
-        timedelta(days=7),
+def create_activation_token(invitation_id: UUID) -> str:
+    """Only the worker and API need the signing key. The queue carries the ID."""
+    signature = hmac.digest(
+        settings.jwt_secret_key.encode(), b"onboarding:v1:" + invitation_id.bytes, "sha256"
     )
+    return f"{invitation_id.hex}.{signature.hex()}"
+
+
+def verify_activation_token(token: str) -> UUID:
+    if len(token) == 97 and token.isascii():
+        try:
+            invitation_id = UUID(hex=token[:32])
+        except ValueError:
+            pass
+        else:
+            if hmac.compare_digest(token, create_activation_token(invitation_id)):
+                return invitation_id
+    raise HTTPException(status_code=401, detail="Invalid or expired activation token.")
+
 
 def decode_token(token: str) -> dict:
     """Raises jwt.ExpiredSignatureError or jwt.InvalidTokenError on bad tokens."""

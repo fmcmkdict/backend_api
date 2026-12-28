@@ -97,28 +97,34 @@ PAYSLIP_DOWNLOAD_RATE_LIMIT=30
 PAYSLIP_RESEND_RATE_LIMIT=5
 ```
 
-The web process only enqueues work. Run workers as separate processes (or separate Railway services) with the same image, the same Redis URL, and a different `TASKIQ_QUEUE_NAME`. From the project root, with the virtual environment active:
+The web process only enqueues work. Run workers as separate processes (or separate Railway services) with the same image, the same Redis URL, and a different `TASKIQ_QUEUE_NAME`. The variable name is exact: anything else (`TASK_QUEUE_NAME`) is ignored, the worker falls back to the value in `.env`, and jobs for the queue nobody listens to sit in Redis forever. Each worker logs `Consuming Redis queues: ...` on startup — check that line first when a job never runs.
+
+A worker takes one queue or a comma separated list, so a single worker can cover everything locally:
+
+```bash
+# Every queue in one worker (development)
+TASKIQ_QUEUE_NAME=onboarding,emails,scheduled,payslips,payslip_uploads \
+  python -m taskiq worker src.core.taskiq:broker src.tasks --workers 2
+```
+
+One worker per queue, as in production (bash / Git Bash):
 
 ```bash
 # API
 uvicorn src.main:app --reload
 
 # PDF splitting
-set TASKIQ_QUEUE_NAME=payslips
-python -m taskiq worker src.core.taskiq:broker src.tasks --workers 2
+TASKIQ_QUEUE_NAME=payslips python -m taskiq worker src.core.taskiq:broker src.tasks --workers 2
 
 # Cloudinary uploads
-set TASKIQ_QUEUE_NAME=payslip_uploads
-python -m taskiq worker src.core.taskiq:broker src.tasks --workers 2
+TASKIQ_QUEUE_NAME=payslip_uploads python -m taskiq worker src.core.taskiq:broker src.tasks --workers 2
 
-# Mail, including payslip notices
-set TASKIQ_QUEUE_NAME=emails
-python -m taskiq worker src.core.taskiq:broker src.tasks --workers 2
+# Mail, including activation links and payslip notices
+TASKIQ_QUEUE_NAME=emails python -m taskiq worker src.core.taskiq:broker src.tasks --workers 2
 
 # Retries, orphan cleanup, and retention
-set TASKIQ_QUEUE_NAME=scheduled
-python -m taskiq worker src.core.taskiq:broker src.tasks --workers 1
+TASKIQ_QUEUE_NAME=scheduled python -m taskiq worker src.core.taskiq:broker src.tasks --workers 1
 python -m taskiq scheduler src.core.taskiq:scheduler src.tasks
 ```
 
-On Windows PowerShell use `$env:TASKIQ_QUEUE_NAME = "payslips"` instead of `set`. Missing payslips are compared with active users who already have an IPPIS number. A batch cannot be submitted or published while unmatched numbers, duplicate numbers, or unassigned pages are still open.
+On Windows PowerShell set the variable first, in each terminal: `$env:TASKIQ_QUEUE_NAME = "emails"`. In cmd.exe: `set TASKIQ_QUEUE_NAME=emails`. The `VAR=value command` prefix only works in bash. Missing payslips are compared with active users who already have an IPPIS number. A batch cannot be submitted or published while unmatched numbers, duplicate numbers, or unassigned pages are still open.

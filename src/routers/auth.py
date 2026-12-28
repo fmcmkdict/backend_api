@@ -25,6 +25,7 @@ from src.core.config import settings
 from src.core.cookies import clear_auth_cookies, set_access_cookie, set_auth_cookies
 from src.core.security import (
     create_access_token,
+    utc_now,
     decode_token,
 )
 from src.models.user import User
@@ -32,6 +33,7 @@ from src.schemas.token import (
     ActivateAccountRequest,
     AuthStatus,
     ChangePasswordRequest,
+    LoginStatus,
 )
 from src.schemas.user import UserCreate, UserLogin, UserOnboardRead
 from src.services.auth import AuthService
@@ -95,13 +97,13 @@ async def demo_user_register(
     )
 
 
-@router.post("/login", response_model=AuthStatus)
+@router.post("/login", response_model=LoginStatus)
 # @limiter.limit(settings.RATE_LIMIT_LOGIN)
 async def login(
     data: UserLogin,
     service: AuthServiceDep,
     response: Response,
-) -> AuthStatus:
+) -> LoginStatus:
     """Log in. Strictly rate-limited (RATE_LIMIT_LOGIN, default 5/minute) so a
     stolen or guessed password can't be brute-forced quickly. The limit counts
     EVERY attempt from an IP — success or failure — so lockout can't be dodged
@@ -113,7 +115,8 @@ async def login(
         username=data.username,
         password=data.password,
     )
-    return _start_session(response, service, user, "Logged in")
+    result = _start_session(response, service, user, "Logged in")
+    return LoginStatus(message=result.message, must_change_password=user.must_change_password)
 
 
 @router.post("/activate", response_model=AuthStatus)
@@ -151,6 +154,7 @@ async def change_password(
 @router.post("/refresh", response_model=AuthStatus)
 async def refresh_access_token(
     response: Response,
+    service: AuthServiceDep,
     refresh_token: Annotated[
         str | None,
         Cookie(alias=settings.refresh_cookie_name),
@@ -172,7 +176,12 @@ async def refresh_access_token(
     if payload.get("type") != "refresh" or payload.get("sub") is None:
         raise invalid
 
-    set_access_cookie(response, create_access_token(user_id=payload["sub"]))
+    user = await service.users.get_by_id(int(payload["sub"]))
+    if not user or not user.is_active or payload.get("sv", 0) != user.session_version:
+        raise invalid
+    if user.temporary_password_expires_at and user.temporary_password_expires_at <= utc_now():
+        raise invalid
+    set_access_cookie(response, create_access_token(user.id, user.session_version))
     return AuthStatus(message="Access token refreshed")
 
 

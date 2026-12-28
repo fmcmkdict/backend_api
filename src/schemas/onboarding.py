@@ -1,6 +1,7 @@
 """Pydantic schemas for bulk user onboarding and batch tracking."""
 
 from datetime import date, datetime
+from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
@@ -80,3 +81,78 @@ class BulkUploadResponse(BaseModel):
     status: str
     filename: str
     message: str
+
+
+class ActivationStatus(StrEnum):
+    PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED"
+    PASSWORD_EXPIRED = "PASSWORD_EXPIRED"
+    SETUP_COMPLETE = "SETUP_COMPLETE"
+    PENDING = "PENDING"
+    ACTIVATED = "ACTIVATED"
+    EXPIRED = "EXPIRED"
+    NOT_REQUIRED = "NOT_REQUIRED"
+    UNKNOWN = "UNKNOWN"
+
+
+class ActivationRead(BaseModel):
+    user_id: int
+    username: str
+    email: str | None
+    batch_id: int | None
+    is_active: bool
+    activation_method: str
+    must_change_password: bool
+    temporary_password_expires_at: datetime | None
+    temporary_password_claimed_at: datetime | None
+    activation_status: ActivationStatus
+    activation_issued_at: datetime | None
+    activation_sent_at: datetime | None
+    activation_expires_at: datetime | None
+    activated_at: datetime | None
+    has_valid_token: bool
+
+
+class ActivationPage(BaseModel):
+    total: int
+    items: list[ActivationRead]
+
+
+class ActivationSummary(BaseModel):
+    total_accounts: int
+    email_activation_required: int
+    password_change_required: int
+    password_expired: int
+    setup_complete: int
+    activated: int
+    pending: int
+    expired: int
+    not_required: int
+    unknown: int
+    valid_outstanding_tokens: int
+    activation_rate: float | None
+
+
+class ActivationResend(BaseModel):
+    message: str
+    user_id: int
+    issued_at: datetime
+    expires_at: datetime
+
+
+class RecoveryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: str = Field(min_length=5, max_length=500, description="Case reference or reason. Exclude credentials.")
+    identity_verified: bool = Field(strict=True)
+    legacy_reviewed: bool = Field(False, strict=True, description="Confirm first-time setup review for UNKNOWN accounts.")
+
+
+class ChangeActivationEmail(RecoveryRequest):
+    email: EmailStr = Field(max_length=255)
+
+
+class TemporaryPasswordIssued(BaseModel):
+    user_id: int
+    temporary_password: str
+    expires_at: datetime
+    must_change_password: bool

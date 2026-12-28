@@ -23,12 +23,13 @@ This document provides a comprehensive specification of all HTTP endpoints in th
   - [DELETE /api/v1/rbac/permissions/{permission_name}](#delete-apiv1rbacpermissionspermission_name)
   - [GET /api/v1/rbac/roles](#get-apiv1rbacroles)
   - [POST /api/v1/rbac/roles](#post-apiv1rbacroles)
-  - [PATCH /api/v1/rbac/roles/{role_name}](#patch-apiv1rbacrolesrole_name)
+  - [PATCH /api/v1/rbac/roles/{role_id}](#patch-apiv1rbacrolesrole_id)
   - [DELETE /api/v1/rbac/roles/{role_name}](#delete-apiv1rbacrolesrole_name)
   - [POST /api/v1/rbac/roles/{role_name}/permissions/{permission_name}](#post-apiv1rbacrolesrole_namepermissionspermission_name)
   - [DELETE /api/v1/rbac/roles/{role_name}/permissions/{permission_name}](#delete-apiv1rbacrolesrole_namepermissionspermission_name)
   - [POST /api/v1/rbac/role-permissions](#post-apiv1rbacrole-permissions)
   - [PUT /api/v1/rbac/roles/{role_name}/permissions](#put-apiv1rbacrolesrole_namepermissions)
+  - [DELETE /api/v1/rbac/users/{user_id}/roles/{role_id}](#delete-apiv1rbacusersuser_idrolesrole_id)
 - [3. Users Management Endpoints (`/api/v1/users`)](#3-users-management-endpoints-apiv1users)
   - [GET /api/v1/users/me](#get-apiv1usersme)
   - [GET /api/v1/users/users](#get-apiv1usersusers)
@@ -119,14 +120,15 @@ Common status codes:
 | `DELETE` | `/api/v1/rbac/permissions/{permission_name}` | Delete permission | Role `system_admin` & Permission `user:manage` |
 | `GET` | `/api/v1/rbac/roles` | List all roles | Role `system_admin` & Permission `user:manage` |
 | `POST` | `/api/v1/rbac/roles` | Create a new role | Role `system_admin` & Permission `user:manage` |
-| `PATCH` | `/api/v1/rbac/roles/{role_name}` | Update role description | Role `system_admin` & Permission `user:manage` |
+| `PATCH` | `/api/v1/rbac/roles/{role_id}` | Update role description by ID | Role `system_admin` & Permission `user:manage` |
 | `DELETE` | `/api/v1/rbac/roles/{role_name}` | Delete role | Role `system_admin` & Permission `user:manage` |
 | `POST` | `/api/v1/rbac/roles/{role_name}/permissions/{permission_name}` | Attach single permission to role (by name) | Role `system_admin` & Permission `user:manage` |
 | `DELETE` | `/api/v1/rbac/roles/{role_name}/permissions/{permission_name}` | Remove single permission from role (by name) | Role `system_admin` & Permission `user:manage` |
 | `POST` | `/api/v1/rbac/role-permissions` | Attach permissions to role (by IDs) | Role `system_admin` & Permission `user:manage` |
 | `PUT` | `/api/v1/rbac/roles/{role_name}/permissions` | Replace entire permission set for role | Role `system_admin` & Permission `user:manage` |
+| `DELETE` | `/api/v1/rbac/users/{user_id}/roles/{role_id}` | Revoke a role from a user | Role `system_admin` & Permission `user:manage` |
 | `GET` | `/api/v1/users/me` | Fetch current user profile | Authenticated User (`access_token` cookie) |
-| `GET` | `/api/v1/users/users` | List users (paginated) | Permission `user:manage` |
+| `GET` | `/api/v1/users/users` | List users (paginated, searchable) | Permission `user:manage` |
 | `GET` | `/api/v1/users/{user_id}` | Fetch user by ID | Permission `user:manage` |
 | `POST` | `/api/v1/users/{user_id}/roles` | Assign roles to a user | Permission `user:manage` |
 | `PATCH` | `/api/v1/users/{user_id}/superuser` | Toggle user superuser status | Role `system_admin` & Permission `user:manage` |
@@ -510,15 +512,15 @@ Creates a new role and optionally attaches initial permissions by their names.
 
 ---
 
-### PATCH `/api/v1/rbac/roles/{role_name}`
-Updates the description of an existing role.
+### PATCH `/api/v1/rbac/roles/{role_id}`
+Updates the description of an existing role identified by its ID.
 
 - **HTTP Method**: `PATCH`
 - **Request Headers**:
   - `Content-Type: application/json`
   - `Authorization: Bearer <access_token>`
 - **Path Parameters**:
-  - `role_name` (string, required): Unique role identifier name.
+  - `role_id` (integer, required): Role ID.
 
 #### Request Payload (`RoleUpdate`)
 | Field | Type | Required | Constraints | Description |
@@ -534,7 +536,7 @@ Updates the description of an existing role.
 
 #### Responses
 - **`200 OK`**: Updated role object.
-- **`404 Not Found`**: `"Role '{role_name}' not found"`
+- **`404 Not Found`**: `"Role with ID {role_id} not found"`
 - **`422 Unprocessable Entity`**
 
 ---
@@ -646,6 +648,21 @@ Array of strings representing permission names.
 
 ---
 
+### DELETE `/api/v1/rbac/users/{user_id}/roles/{role_id}`
+Revokes a role from a user. Both path parameters are integer IDs.
+
+- **HTTP Method**: `DELETE`
+- **Path Parameters**:
+  - `user_id` (integer, required): Target user's ID.
+  - `role_id` (integer, required): Role ID to revoke.
+- **Authorization**: Role `system_admin` and permission `user:manage`.
+
+#### Responses
+- **`200 OK`**: Updated `UserRead` object with the role removed.
+- **`404 Not Found`**: User or role not found, or the user does not have that role.
+
+---
+
 ## 3. Users Management Endpoints (`/api/v1/users`)
 
 ### GET `/api/v1/users/me`
@@ -697,7 +714,7 @@ Retrieves the profile and role details of the currently authenticated active use
 ---
 
 ### GET `/api/v1/users/users`
-Lists registered users with pagination, ordered alphabetically by `sur_name`.
+Lists registered users one page at a time, ordered by `sur_name`, then `first_name`, then `id`. An optional `search` term narrows the page; `total` always counts every user matching that term, so the client can build a pager without fetching the whole staff list.
 
 - **HTTP Method**: `GET`
 - **Requires Authentication**: Yes
@@ -707,29 +724,37 @@ Lists registered users with pagination, ordered alphabetically by `sur_name`.
 - **Query Parameters**:
   | Parameter | Type | Required | Default | Description |
   | :--- | :--- | :--- | :--- | :--- |
-  | `skip` | integer | No | `0` | Number of records to skip |
-  | `limit` | integer | No | `100` | Maximum number of records to return |
+  | `search` | string | No | – | Partial, case-insensitive match on `sur_name`, `first_name`, `other_name`, `username`, `email`, `ippis_number` or `file_number`. Max 100 characters. Blank or whitespace means unfiltered. `%` and `_` are matched literally |
+  | `skip` | integer | No | `0` | Records to skip before the page starts. Minimum `0` |
+  | `limit` | integer | No | `5` | Records per page. Between `1` and `100` |
 
 #### Responses
-- **`200 OK`**: List of `UserRead` objects.
+- **`200 OK`**: A `UserPage` object: `total` plus `items`, a list of `UserRead`.
   ```json
-  [
-    {
-      "id": 1,
-      "sur_name": "Admin",
-      "first_name": "Root",
-      "other_name": null,
-      "username": "admin",
-      "email": "admin@example.com",
-      "is_active": true,
-      "is_superuser": true,
-      "created_at": "2026-11-16T12:00:00Z",
-      "roles": []
-    }
-  ]
+  {
+    "total": 248,
+    "items": [
+      {
+        "id": 1,
+        "sur_name": "Admin",
+        "first_name": "Root",
+        "other_name": null,
+        "username": "admin",
+        "email": "admin@example.com",
+        "is_active": true,
+        "is_superuser": true,
+        "must_change_password": false,
+        "created_at": "2026-11-16T12:00:00Z",
+        "created_by_id": null,
+        "roles": []
+      }
+    ]
+  }
   ```
 - **`401 Unauthorized`** / **`403 Forbidden`**
-- **`422 Unprocessable Entity`**: Invalid query parameter types.
+- **`422 Unprocessable Entity`**: `limit` outside 1–100, negative `skip`, a `search` term over 100 characters, or a non-integer value.
+
+> **Breaking change**: this response was previously a bare JSON array and the default `limit` was `100`. Clients must now read the array from `items`, and ask for a larger `limit` if they still want 100 rows.
 
 ---
 

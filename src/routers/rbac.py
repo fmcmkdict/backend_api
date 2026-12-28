@@ -7,9 +7,11 @@ from fastapi import APIRouter, Depends, status
 from src.core.deps import (
     CurrentUser,
     get_rbac_service,
+    get_user_service,
     require_permission,
     require_role_and_permission,
 )
+from src.schemas.user import UserRead
 from src.schemas.rbac import (
     PermissionCreate,
     PermissionUpdate,
@@ -20,12 +22,14 @@ from src.schemas.rbac import (
     RoleUpdate,
 )
 from src.services.rbac import RbacService
+from src.services.user import UserService
 
 router = APIRouter(
     prefix="/rbac",
     tags=["roles and permissions"]
     )
 RbacServiceDep = Annotated[RbacService, Depends(get_rbac_service)]
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 ManagePermission = Annotated[CurrentUser, Depends(require_permission("user:manage"))]
 CreateRoleAccess = Annotated[
     CurrentUser,
@@ -63,9 +67,9 @@ async def create_role(data: RoleCreate, service: RbacServiceDep, _: CreateRoleAc
     return await service.create_role(data)
 
 
-@router.patch("/roles/{role_name}", response_model=RoleRead)
-async def update_role(role_name: str, data: RoleUpdate, service: RbacServiceDep, _: CreateRoleAccess) -> RoleRead:
-    return await service.update_role(role_name, data)
+@router.patch("/roles/{role_id}", response_model=RoleRead)
+async def update_role(role_id: int, data: RoleUpdate, service: RbacServiceDep, _: CreateRoleAccess) -> RoleRead:
+    return await service.update_role_by_id(role_id, data)
 
 
 @router.delete("/roles/{role_name}", status_code=status.HTTP_204_NO_CONTENT)
@@ -99,3 +103,14 @@ async def remove_permission(role_name: str, permission_name: str, service: RbacS
 async def replace_permissions(role_name: str, permission_names: list[str], service: RbacServiceDep, _: CreateRoleAccess) -> RoleRead:
     """Replace the complete permission set on a role."""
     return await service.replace_role_permissions(role_name, permission_names)
+
+
+@router.delete("/users/{user_id}/roles/{role_id}", response_model=UserRead)
+async def revoke_user_role(
+    user_id: int,
+    role_id: int,
+    service: UserServiceDep,
+    _: CreateRoleAccess,
+) -> UserRead:
+    """Revoke a role from a user by their IDs."""
+    return await service.revoke_role(user_id, role_id)

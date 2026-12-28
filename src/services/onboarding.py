@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.security import create_activation_token, hash_password
+from src.core.security import hash_password
 from src.core.storage import delete_cloudinary_asset, fetch_file_content, upload_raw_file
 from src.models.dept import Department
 from src.models.onboarding import OnboardingBatch, OnboardingError
@@ -21,6 +21,7 @@ from src.models.unit import Unit
 from src.models.user import User
 from src.repositories.onboarding import OnboardingRepository
 from src.schemas.onboarding import BulkUserRow
+from src.services.activation import enqueue_activation, prepare_activation
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +207,6 @@ class OnboardingService:
         error_rows: list[dict[str, Any]] = []
         credentials_export_rows: list[dict[str, str]] = []
         db_errors: list[OnboardingError] = []
-        activation_tasks_to_dispatch: list[tuple[str, str, str]] = []
 
         seen_ippis: set[str] = set()
         seen_usernames: set[str] = set()
@@ -413,6 +413,7 @@ class OnboardingService:
                     is_active=True,
                     must_change_password=must_change,
                     created_by_id=creator_id,
+                    onboarding_batch_id=batch_id,
                 )
                 if default_role:
                     user.roles.append(default_role)
@@ -421,34 +422,18 @@ class OnboardingService:
 
             # Insert chunk of valid users
             if chunk_valid_users:
+                invitations = [prepare_activation(user) for user in chunk_valid_users]
                 self.db.add_all(chunk_valid_users)
                 await self.db.commit()
                 success_count += len(chunk_valid_users)
 
-                # Prepare activation tasks for committed users with email
-                for user in chunk_valid_users:
-                    if user.email:
-                        activation_token = create_activation_token(user.id)
-                        full_name = f"{user.first_name} {user.sur_name}"
-                        activation_tasks_to_dispatch.append((user.email, full_name, activation_token))
+                for invitation in invitations:
+                    if invitation:
+                        await enqueue_activation(invitation.id)
 
         # Save any row errors to the database
         if db_errors:
             await self.repository.add_errors(db_errors)
-
-        # Dispatch activation emails via Taskiq
-   
-        from src.tasks.email import send_activation_email
-
-        for to_email, name, token in activation_tasks_to_dispatch:
-            try:
-                await send_activation_email.kiq(
-                    to_email=to_email,
-                    full_name=name,
-                    activation_token=token,
-                )
-            except Exception as mail_err:
-                logger.warning(f"Could not enqueue activation email to {to_email}: {mail_err}")
 
         # Upload error report CSV to Cloudinary if failures occurred
         error_report_url = None

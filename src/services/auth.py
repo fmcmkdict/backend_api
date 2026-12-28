@@ -13,7 +13,6 @@ Note: we raise FastAPI's HTTPException directly from the service for brevity.
 In a larger codebase you might raise your own domain exceptions and translate
 them to HTTP responses in one place. Either is fine; this keeps the tutorial short.
 """
-import logging
 import secrets
 from dataclasses import dataclass
 
@@ -21,10 +20,9 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
 from src.core.security import (
+    utc_now,
     create_access_token,
-    create_activation_token,
     create_refresh_token,
-    decode_token,
     verify_password,
     hash_password
 )
@@ -33,9 +31,8 @@ from src.models.unit import Unit
 from src.models.user import User
 from src.repositories.user import UserRepository
 from src.schemas.user import UserCreate
+from src.services.activation import consume_activation, enqueue_activation, lock_user, prepare_activation
 from src.services.onboarding import generate_temp_password
-
-logger = logging.getLogger(__name__)
 
 # New sign-ups get this role by default. The seed script creates it.
 DEFAULT_ROLE = "staff"
@@ -93,6 +90,7 @@ class AuthService:
             created_by_id=created_by_id,
         )
 
+        invitation = prepare_activation(user)
         role = await self.users.get_role_by_name(DEFAULT_ROLE)
         if role is not None:
             user.roles.append(role)
@@ -110,8 +108,8 @@ class AuthService:
             )
 
         activation_email_sent = False
-        if user.email:
-            activation_email_sent = await self._send_activation_email(user)
+        if invitation:
+            activation_email_sent = await enqueue_activation(invitation.id)
 
         return RegistrationResult(
             user=user,
@@ -158,23 +156,6 @@ class AuthService:
                 detail="Unit does not exist.",
             )
 
-    async def _send_activation_email(self, user: User) -> bool:
-        if not user.email:
-            return False
-
-        from src.tasks.email import send_activation_email
-
-        try:
-            await send_activation_email.kiq(
-                to_email=user.email,
-                full_name=f"{user.first_name} {user.sur_name}",
-                activation_token=create_activation_token(user.id),
-            )
-        except Exception as exc:
-            logger.warning("Could not enqueue activation email to %s: %s", user.email, exc)
-            return False
-        return True
-
     async def authenticate(self, username: str, password: str) -> User:
         """Check credentials and return the user, or raise 401."""
         user = await self.users.get_by_username(username)
@@ -188,46 +169,42 @@ class AuthService:
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
+        if user.activation_method == "EMAIL_TOKEN" and not user.activated_at:
+            raise HTTPException(403, "Email activation required.")
         if not user.is_active:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="This account is inactive.",
             )
+        if user.activation_method == "ADMIN_ASSISTED" and user.must_change_password:
+            # Another login or admin action may have won while we verified the password.
+            version = user.session_version
+            user = await lock_user(self.users.db, user.id)
+            now = utc_now()
+            if (not user or not user.is_active or user.session_version != version
+                    or user.temporary_password_claimed_at is not None
+                    or not user.temporary_password_expires_at or user.temporary_password_expires_at <= now):
+                raise HTTPException(401, "Temporary password expired or already used.")
+            user.temporary_password_claimed_at = now
+            await self.users.db.commit()
         return user
 
     async def activate_account(self, token: str, password: str) -> User:
         """Set a password from an onboarding activation token and return the user."""
-        invalid = HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired activation token.",
-        )
-        # decode_token already rejects an expired signature or a forged token.
-        payload = decode_token(token)
-        if payload.get("type") != "activation" or payload.get("sub") is None:
-            raise invalid
-
-        try:
-            user_id = int(payload["sub"])
-        except (TypeError, ValueError):
-            raise invalid
-
-        user = await self.users.get_by_id(user_id)
-        if user is None:
-            raise invalid
-        if not user.is_active:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="This account is inactive.",
-            )
-
-        user.hashed_password = hash_password(password)
-        user.must_change_password = False
-        return await self.users.save(user)
+        return await consume_activation(self.users.db, token, password)
 
     async def change_password(
         self, user: User, current_password: str, new_password: str
     ) -> User:
         """Replace the caller's password after they prove they know the current one."""
+        version = user.session_version
+        user = await lock_user(self.users.db, user.id)
+        if not user or not user.is_active or user.session_version != version:
+            raise HTTPException(401, "Session has expired.")
+        if user.activation_method == "ADMIN_ASSISTED" and user.must_change_password:
+            if (not user.temporary_password_claimed_at or not user.temporary_password_expires_at
+                    or user.temporary_password_expires_at <= utc_now()):
+                raise HTTPException(401, "Temporary password expired or login required.")
         if not verify_password(current_password, user.hashed_password):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -240,12 +217,16 @@ class AuthService:
             )
 
         user.hashed_password = hash_password(new_password)
+        if user.must_change_password and user.activation_method in {"ADMIN_ASSISTED", "TEMPORARY_PASSWORD"}:
+            user.activated_at = utc_now()
+            user.temporary_password_expires_at = None
+        user.session_version += 1
         user.must_change_password = False
         return await self.users.save(user)
 
     def issue_tokens(self, user: User) -> tuple[str, str]:
         """Create a fresh (access, refresh) pair for a user."""
         return (
-            create_access_token(user_id=user.id),
-            create_refresh_token(user_id=user.id),
+            create_access_token(user_id=user.id, session_version=user.session_version),
+            create_refresh_token(user_id=user.id, session_version=user.session_version),
         )
