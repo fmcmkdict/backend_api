@@ -27,6 +27,7 @@ from src.core.config import settings
 from src.core.database import get_db
 from src.core.security import decode_token, utc_now
 from src.models.user import User
+from src.repositories.location import LocationRepository
 from src.repositories.onboarding import OnboardingRepository
 from src.repositories.rbac import RbacRepository
 from src.repositories.dept import DepartmentRepository
@@ -35,6 +36,7 @@ from src.repositories.unit import UnitRepository
 from src.repositories.user import UserRepository
 from src.repositories.workspace import WorkspaceRepository
 from src.services.auth import AuthService
+from src.services.location import LocationService
 from src.services.onboarding import OnboardingService
 from src.services.rbac import RbacService
 from src.services.dept import DepartmentService
@@ -78,6 +80,10 @@ def get_department_service(db: AsyncDbSession) -> DepartmentService:
 
 def get_unit_service(db: AsyncDbSession) -> UnitService:
     return UnitService(UnitRepository(db), DepartmentRepository(db))
+
+
+def get_location_service(db: AsyncDbSession) -> LocationService:
+    return LocationService(LocationRepository(db))
 
 
 def get_onboarding_service(db: AsyncDbSession) -> OnboardingService:

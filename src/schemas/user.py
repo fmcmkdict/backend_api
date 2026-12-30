@@ -14,6 +14,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, PositiveInt, field_validator
 
+from src.schemas.location import LocalGovtRead, StateRead
 from src.schemas.workspace import WorkspaceSummary
 
 
@@ -64,6 +65,8 @@ class UserCreate(UserBase):
     date_of_last_promotion: datetime | None = None
     department_id: int | None = Field(default=None)
     unit_id: int | None = Field(default=None)
+    state_of_origin_id: PositiveInt | None = None
+    local_govt_id: PositiveInt | None = None
     pfa: str | None = Field(default=None, min_length=1, max_length=150)
     pfa_pin: str | None = Field(default=None, min_length=1, max_length=50)
 
@@ -89,6 +92,43 @@ class UserCreate(UserBase):
         return value
 
 
+class UserUpdate(BaseModel):
+    """Profile fields an admin may edit. Only the fields sent are changed.
+
+    null clears an optional field. Email, username, password, status and roles
+    are not profile fields; unknown keys are rejected rather than ignored.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    sur_name: str | None = Field(default=None, min_length=2, max_length=100)
+    first_name: str | None = Field(default=None, min_length=2, max_length=100)
+    other_name: str | None = Field(default=None, min_length=1, max_length=100)
+    ippis_number: str | None = Field(default=None, min_length=1, max_length=100)
+    sex: str | None = Field(default=None, min_length=1, max_length=10)
+    file_number: str | None = Field(default=None, min_length=1, max_length=100)
+    designation: str | None = Field(default=None, min_length=1, max_length=100)
+    educational_qualification: str | None = Field(default=None, min_length=1, max_length=100)
+    salary_structure: str | None = Field(default=None, min_length=1, max_length=100)
+    date_of_birth: datetime | None = None
+    date_of_first_appointment: datetime | None = None
+    date_of_confirmation: datetime | None = None
+    date_of_last_promotion: datetime | None = None
+    department_id: PositiveInt | None = None
+    unit_id: PositiveInt | None = None
+    state_of_origin_id: PositiveInt | None = None
+    local_govt_id: PositiveInt | None = None
+    pfa: str | None = Field(default=None, min_length=1, max_length=150)
+    pfa_pin: str | None = Field(default=None, min_length=1, max_length=50)
+
+    @field_validator("sur_name", "first_name")
+    @classmethod
+    def required_names_cannot_be_cleared(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("This field cannot be null.")
+        return value
+
+
 class UserLogin(BaseModel):
     username: str = Field(min_length=2, max_length=50)
     password: str = Field(min_length=8, max_length=128)
@@ -110,6 +150,8 @@ class UserRead(UserBase):
     must_change_password: bool = False
     created_at: datetime
     created_by_id: int | None = None
+    state_of_origin: StateRead | None = None
+    local_govt: LocalGovtRead | None = None
     roles: list[RoleRead] = []
     
     model_config = ConfigDict(from_attributes=True)
@@ -126,6 +168,25 @@ class UserMeRead(UserRead):
     role_names: list[str]
     permission_names: list[str]
     workspaces: list[WorkspaceSummary] = Field(default_factory=list)
+
+
+class UserProfileRead(UserRead):
+    """A user with every editable profile field."""
+
+    ippis_number: str | None = None
+    sex: str | None = None
+    file_number: str | None = None
+    designation: str | None = None
+    educational_qualification: str | None = None
+    salary_structure: str | None = None
+    date_of_birth: datetime | None = None
+    date_of_first_appointment: datetime | None = None
+    date_of_confirmation: datetime | None = None
+    date_of_last_promotion: datetime | None = None
+    department_id: int | None = None
+    unit_id: int | None = None
+    pfa: str | None = None
+    pfa_pin: str | None = None
 
 
 class UserAccessRead(UserRead):

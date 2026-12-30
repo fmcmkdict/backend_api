@@ -32,7 +32,7 @@ This document provides a comprehensive specification of all HTTP endpoints in th
   - [DELETE /api/v1/rbac/users/{user_id}/roles/{role_id}](#delete-apiv1rbacusersuser_idrolesrole_id)
 - [3. Users Management Endpoints (`/api/v1/users`)](#3-users-management-endpoints-apiv1users)
   - [GET /api/v1/users/me](#get-apiv1usersme)
-  - [GET /api/v1/users/users](#get-apiv1usersusers)
+  - [GET /api/v1/users](#get-apiv1users)
   - [GET /api/v1/users/{user_id}](#get-apiv1usersuser_id)
   - [POST /api/v1/users/{user_id}/roles](#post-apiv1usersuser_idroles)
   - [PATCH /api/v1/users/{user_id}/superuser](#patch-apiv1usersuser_idsuperuser)
@@ -128,8 +128,8 @@ Common status codes:
 | `PUT` | `/api/v1/rbac/roles/{role_name}/permissions` | Replace entire permission set for role | Role `system_admin` & Permission `user:manage` |
 | `DELETE` | `/api/v1/rbac/users/{user_id}/roles/{role_id}` | Revoke a role from a user | Role `system_admin` & Permission `user:manage` |
 | `GET` | `/api/v1/users/me` | Fetch current user profile | Authenticated User (`access_token` cookie) |
-| `GET` | `/api/v1/users/users` | List users (paginated, searchable) | Permission `user:manage` |
-| `GET` | `/api/v1/users/{user_id}` | Fetch user by ID | Permission `user:manage` |
+| `GET` | `/api/v1/users` | List users (paginated, searchable) | Permission `user:manage` |
+| `GET` | `/api/v1/users/{user_id}` | Fetch user by ID | Role `system_admin`, `super_admin` or `hr_admin` & Permission `user:manage` |
 | `POST` | `/api/v1/users/{user_id}/roles` | Assign roles to a user | Permission `user:manage` |
 | `PATCH` | `/api/v1/users/{user_id}/superuser` | Toggle user superuser status | Role `system_admin` & Permission `user:manage` |
 | `GET` | `/api/v1/workspaces` | List workspace configuration | Role `system_admin` & Permission `user:manage` |
@@ -713,7 +713,7 @@ Retrieves the profile and role details of the currently authenticated active use
 
 ---
 
-### GET `/api/v1/users/users`
+### GET `/api/v1/users`
 Lists registered users one page at a time, ordered by `sur_name`, then `first_name`, then `id`. An optional `search` term narrows the page; `total` always counts every user matching that term, so the client can build a pager without fetching the whole staff list.
 
 - **HTTP Method**: `GET`
@@ -763,12 +763,14 @@ Retrieves a specific user's public profile and assigned roles by their user ID.
 
 - **HTTP Method**: `GET`
 - **Requires Authentication**: Yes
-- **Access Guard**: Requires Permission `user:manage` (or Superuser).
+- **Access Guard**: role `system_admin`, `super_admin` or `hr_admin` with permission `user:manage` (or Superuser).
 - **Request Headers**:
   - `Authorization: Bearer <access_token>`
 - **Path Parameters**:
   - `user_id` (integer, required): Target user ID.
 - **Request Body**: None
+
+The response is `UserRead` plus every editable profile field, the same shape `PATCH` returns: `ippis_number`, `sex`, `file_number`, `designation`, `educational_qualification`, `salary_structure`, `date_of_birth`, `date_of_first_appointment`, `date_of_confirmation`, `date_of_last_promotion`, `department_id`, `unit_id`, `pfa` and `pfa_pin`.
 
 #### Responses
 - **`200 OK`**: `UserRead` object.
@@ -977,3 +979,51 @@ Located in `src/routers/todos.py`, this file serves as a reference implementatio
 - `GET /todos/{todo_id}` — Get single todo (`todo:read`).
 - `PATCH /todos/{todo_id}` — Edit todo (`todo:update`).
 - `DELETE /todos/{todo_id}` — Remove todo (`todo:delete`).
+
+---
+
+## Locations (`/api/v1/locations`)
+
+### POST `/api/v1/locations/upload`
+Creates states and their local governments from one `.xlsx`, `.xls` or `.csv` file (first sheet, max 2 MB) with the columns `state_name` and `lga_name`.
+
+- **Access Guard**: role `system_admin`, `super_admin` or `hr_admin` with permission `user:manage` (or Superuser).
+- **Request**: `multipart/form-data` with the file in the `file` field.
+- Entries already stored are skipped, comparing names without regard to case, so the file can be uploaded again. One invalid row rejects the whole file.
+- **`200 OK`**:
+  ```json
+  {"states_created": 37, "states_existing": 0, "local_govts_created": 774, "local_govts_existing": 0, "duplicate_rows": 0}
+  ```
+- **`400`** unreadable or unsupported file, **`409`** concurrent import, **`413`** too large, **`422`** missing columns, no data or invalid rows, **`401`** / **`403`**.
+
+### GET `/api/v1/locations/states`
+Lists every state, ordered by name. Any signed-in user.
+
+- **`200 OK`**: `[{"id": 1, "name": "Abia"}]`
+- **`401`** / **`403`**
+
+### GET `/api/v1/locations/states/{state_id}/local-govts`
+Lists one state's local governments, ordered by name. Any signed-in user.
+
+- **`200 OK`**: `[{"id": 1, "name": "Aba North", "state_id": 1}]`
+- **`404`**: `"State not found."`
+- **`401`** / **`403`**
+
+---
+
+## State of origin and local government on users
+
+- **`POST /api/v1/auth/register`** (and `demo_user_register`) accept optional `state_of_origin_id` and `local_govt_id`, taken from the `/api/v1/locations` endpoints. A state may be sent alone. **`400`** if a local government is sent without a state or is not in that state, or the state does not exist.
+- **User responses** include `state_of_origin` (`{"id", "name"}` or `null`) and `local_govt` (`{"id", "name", "state_id"}` or `null`).
+- **Bulk onboarding** files accept optional `state_of_origin` and `local_govt` name columns, matched ignoring case and extra spaces. A row with an unknown state, or a local government missing a state or not in it, is reported as a row error.
+
+---
+
+### PATCH `/api/v1/users/{user_id}`
+Edits a user's profile. Only the fields sent change; `null` clears an optional field (`sur_name` and `first_name` cannot be cleared).
+
+- **Access Guard**: role `system_admin`, `super_admin` or `hr_admin` with permission `user:manage` (or Superuser). Only a superuser can edit a superuser.
+- **Fields**: `sur_name`, `first_name`, `other_name`, `ippis_number`, `sex`, `file_number`, `designation`, `educational_qualification`, `salary_structure`, `date_of_birth`, `date_of_first_appointment`, `date_of_confirmation`, `date_of_last_promotion`, `department_id`, `unit_id`, `state_of_origin_id`, `local_govt_id`, `pfa`, `pfa_pin`. Any other key, including `email`, `username` or `is_superuser`, returns `422`.
+- When changing the state of a user who has a local government, send `local_govt_id` too (a new one, or `null`).
+- **`200 OK`**: `UserRead` plus the profile fields above.
+- **`400`** unknown department, unit or state, or local government not in the state; **`403`**; **`404`** unknown user; **`409`** IPPIS number, file number or PFA PIN already used; **`422`** invalid field.

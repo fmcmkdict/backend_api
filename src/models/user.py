@@ -1,8 +1,10 @@
 from src.core.database import Base
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
     String,
     UniqueConstraint,
@@ -16,8 +18,10 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from src.models.dept import Department
+    from src.models.local_govt import LocalGovt
     from src.models.onboarding import AccountActivationToken
     from src.models.role import Role
+    from src.models.state import State
     from src.models.unit import Unit
     from src.payslips.models import Payslip
 
@@ -27,6 +31,20 @@ def utc_now():
 
 class User(Base):
     __tablename__ = "users"
+    # The local government must belong to the state of origin. The database
+    # skips a composite key with a null in it, hence the check as well.
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["state_of_origin_id", "local_govt_id"],
+            ["local_govts.state_id", "local_govts.id"],
+            name="fk_users_state_of_origin_local_govt",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "local_govt_id IS NULL OR state_of_origin_id IS NOT NULL",
+            name="local_govt_needs_state",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     sur_name: Mapped[str] = mapped_column(String(100),nullable=False,)
@@ -109,6 +127,11 @@ class User(Base):
         index=True,
     )
 
+    state_of_origin_id: Mapped[int | None] = mapped_column(
+        ForeignKey("states.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    local_govt_id: Mapped[int | None] = mapped_column(nullable=True, index=True)
+
     # Roles this user holds. selectin eager-loading again, so that after we
     # fetch a user we can read user.roles (and each role's permissions)
     # without triggering a lazy load in async code.
@@ -130,6 +153,13 @@ class User(Base):
     )
     unit: Mapped["Unit | None"] = relationship(
         back_populates="users",
+        lazy="selectin",
+    )
+    state_of_origin: Mapped["State | None"] = relationship(lazy="selectin")
+    # Joined on the id alone, so only state_of_origin writes the state column.
+    local_govt: Mapped["LocalGovt | None"] = relationship(
+        primaryjoin="User.local_govt_id == LocalGovt.id",
+        foreign_keys=[local_govt_id],
         lazy="selectin",
     )
     # noload: a user lookup must not pull every payslip (and async code cannot

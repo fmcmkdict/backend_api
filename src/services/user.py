@@ -2,10 +2,14 @@
 User service — business logic for reading/managing users.
 """
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 
+from src.models.dept import Department
+from src.models.unit import Unit
 from src.models.user import User
 from src.repositories.user import UserRepository
-from src.schemas.user import UserPage, UserRead
+from src.schemas.user import UserPage, UserRead, UserUpdate
+from src.services.location import require_valid_origin
 
 
 class UserService:
@@ -49,6 +53,62 @@ class UserService:
         return UserPage(
             total=total, items=[UserRead.model_validate(user) for user in users]
         )
+
+    async def update_profile(self, user_id: int, data: UserUpdate, admin: User) -> User:
+        """Apply the profile fields that were sent, after checking them all."""
+        user = await self.get(user_id)
+        if user.is_superuser and not admin.is_superuser:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only a superuser can edit a superuser account.",
+            )
+        changes = data.model_dump(exclude_unset=True)
+        if not changes:
+            return user
+
+        await self._reject_taken_values(user.id, changes)
+        for field, model, label in (
+            ("department_id", Department, "Department"),
+            ("unit_id", Unit, "Unit"),
+        ):
+            if changes.get(field) is not None and await self.users.db.get(model, changes[field]) is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"{label} does not exist.",
+                )
+        if {"state_of_origin_id", "local_govt_id"} & changes.keys():
+            # Check the pair as it will be stored, not only what was sent.
+            await require_valid_origin(
+                self.users.db,
+                changes.get("state_of_origin_id", user.state_of_origin_id),
+                changes.get("local_govt_id", user.local_govt_id),
+            )
+
+        for field, value in changes.items():
+            setattr(user, field, value)
+        try:
+            return await self.users.save(user)
+        except IntegrityError:
+            await self.users.db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A user with one of these unique values already exists.",
+            ) from None
+
+    async def _reject_taken_values(self, user_id: int, changes: dict) -> None:
+        for field, lookup, label in (
+            ("ippis_number", self.users.get_by_ippi_number, "IPPIS number"),
+            ("file_number", self.users.get_by_file_number, "file number"),
+            ("pfa_pin", self.users.get_by_pfa_pin, "PFA PIN"),
+        ):
+            if changes.get(field) is None:
+                continue
+            owner = await lookup(changes[field])
+            if owner is not None and owner.id != user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"A user with this {label} already exists.",
+                )
 
     async def toggle_superuser(self, user_id: int) -> User:
         user = await self.users.get_by_id(user_id)

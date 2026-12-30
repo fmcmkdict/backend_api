@@ -411,13 +411,58 @@ Content-Type: application/json
 
 ### USER DIRECTORY
 ### First page. Default limit is 5.
-GET http://localhost:8000/api/v1/users/users
+GET http://localhost:8000/api/v1/users
 Origin: http://localhost:3000
 
 ### Second page.
-GET http://localhost:8000/api/v1/users/users?skip=5&limit=5
+GET http://localhost:8000/api/v1/users?skip=5&limit=5
 Origin: http://localhost:3000
 
 ### Search by name, username, email, IPPIS number or file number.
-GET http://localhost:8000/api/v1/users/users?search=doe&limit=10
+GET http://localhost:8000/api/v1/users?search=doe&limit=10
 Origin: http://localhost:3000
+
+### LOCATIONS
+### Create states and local governments from a spreadsheet. Safe to repeat.
+POST http://localhost:8000/api/v1/locations/upload
+Origin: http://localhost:3000
+Content-Type: multipart/form-data; boundary=locations
+
+--locations
+Content-Disposition: form-data; name="file"; filename="Nigeria_States_and_LGAs.xlsx"
+Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+
+< ./src/models/Nigeria_States_and_LGAs.xlsx
+--locations--
+
+### All states.
+GET http://localhost:8000/api/v1/locations/states
+Origin: http://localhost:3000
+
+### Local governments of one state.
+GET http://localhost:8000/api/v1/locations/states/1/local-govts
+Origin: http://localhost:3000
+
+### Register with a state of origin. Take both ids from the location lists.
+POST http://localhost:8000/api/v1/auth/register
+Origin: http://localhost:3000
+Content-Type: application/json
+
+{
+  "sur_name": "Terfa",
+  "first_name": "Ada",
+  "username": "aterfa",
+  "state_of_origin_id": <STATE_ID>,
+  "local_govt_id": <LOCAL_GOVT_ID>
+}
+
+### Edit a user's profile. Send only the fields to change.
+PATCH http://localhost:8000/api/v1/users/<USER_ID>
+Origin: http://localhost:3000
+Content-Type: application/json
+
+{
+  "designation": "Accountant I",
+  "state_of_origin_id": <STATE_ID>,
+  "local_govt_id": <LOCAL_GOVT_ID>
+}

@@ -19,6 +19,8 @@ class BulkUserRow(BaseModel):
     salary_structure: str | None = Field(default=None, max_length=100)
     department_name: str | None = Field(default=None, max_length=100)
     unit_name: str | None = Field(default=None, max_length=100)
+    state_of_origin: str | None = Field(default=None, max_length=100)
+    local_govt: str | None = Field(default=None, max_length=100)
     date_of_birth: datetime | date | None = None
     date_of_first_appointment: datetime | date | None = None
     date_of_confirmation: datetime | date | None = None

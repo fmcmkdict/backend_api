@@ -13,6 +13,8 @@ from src.models.user import User
 from src.models.dept import Department
 from src.models.onboarding import OnboardingBatch, OnboardingError
 from src.models.unit import Unit
+from src.models.state import State
+from src.models.local_govt import LocalGovt
 from src.models.workspace import Workspace
 from src.payslips.models import (
     Payslip,
@@ -33,6 +35,8 @@ __all__ = [
     "RolePermission",
     "Department",
     "Unit",
+    "State",
+    "LocalGovt",
     "Workspace",
     "OnboardingBatch",
     "OnboardingError",
