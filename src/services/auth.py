@@ -32,6 +32,7 @@ from src.models.user import User
 from src.repositories.user import UserRepository
 from src.schemas.user import UserCreate
 from src.services.activation import consume_activation, enqueue_activation, lock_user, prepare_activation
+from src.services.location import require_valid_origin
 from src.services.onboarding import generate_temp_password
 
 # New sign-ups get this role by default. The seed script creates it.
@@ -71,6 +72,9 @@ class AuthService:
     ) -> RegistrationResult:
         await self._reject_duplicates(data)
         await self._require_org_units(data)
+        await require_valid_origin(
+            self.users.db, data.state_of_origin_id, data.local_govt_id
+        )
 
         if data.email:
             # Unusable until the activation link sets a password the user chose.

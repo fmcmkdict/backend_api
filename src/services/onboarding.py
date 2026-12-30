@@ -15,8 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.security import hash_password
 from src.core.storage import delete_cloudinary_asset, fetch_file_content, upload_raw_file
 from src.models.dept import Department
+from src.models.local_govt import LocalGovt
 from src.models.onboarding import OnboardingBatch, OnboardingError
 from src.models.role import Role
+from src.models.state import State
 from src.models.unit import Unit
 from src.models.user import User
 from src.repositories.onboarding import OnboardingRepository
@@ -39,6 +41,8 @@ TEMPLATE_COLUMNS = [
     "salary_structure",
     "department_name",
     "unit_name",
+    "state_of_origin",
+    "local_govt",
     "date_of_birth",
     "date_of_first_appointment",
     "date_of_confirmation",
@@ -78,6 +82,8 @@ class OnboardingService:
             "salary_structure": "CONPSS 08/02",
             "department_name": "Administration",
             "unit_name": "Human Resources",
+            "state_of_origin": "Benue",
+            "local_govt": "Makurdi",
             "date_of_birth": "1990-05-15",
             "date_of_first_appointment": "2020-01-10",
             "date_of_confirmation": "2022-01-10",
@@ -99,6 +105,8 @@ class OnboardingService:
             "salary_structure": "CONPSS 09/01",
             "department_name": "Finance",
             "unit_name": "Accounts",
+            "state_of_origin": "Nasarawa",
+            "local_govt": "Obi",
             "date_of_birth": "1992-08-20",
             "date_of_first_appointment": "2021-03-01",
             "date_of_confirmation": "2023-03-01",
@@ -158,6 +166,27 @@ class OnboardingService:
 
         return dept_cache, unit_cache
 
+    @staticmethod
+    def _location_key(name: str) -> str:
+        """Ignore case and extra spaces, as the location import does."""
+        return " ".join(name.split()).casefold()
+
+    async def _get_location_cache(
+        self,
+    ) -> tuple[dict[str, int], dict[tuple[int, str], int]]:
+        """States by name, and local governments by (state_id, name)."""
+        states = await self.db.execute(select(State.name, State.id))
+        state_cache = {self._location_key(name): state_id for name, state_id in states.all()}
+
+        local_govts = await self.db.execute(
+            select(LocalGovt.state_id, LocalGovt.name, LocalGovt.id)
+        )
+        local_govt_cache = {
+            (state_id, self._location_key(name)): local_govt_id
+            for state_id, name, local_govt_id in local_govts.all()
+        }
+        return state_cache, local_govt_cache
+
     async def _get_default_role(self) -> Role | None:
         """Fetch the default 'staff' role."""
         result = await self.db.execute(select(Role).where(Role.name == "staff"))
@@ -200,6 +229,7 @@ class OnboardingService:
         await self.repository.update_batch_status(batch_id, status="PROCESSING", total_records=total_records)
 
         dept_cache, unit_cache = await self._get_departments_and_units_cache()
+        state_cache, local_govt_cache = await self._get_location_cache()
         default_role = await self._get_default_role()
 
         success_count = 0
@@ -362,6 +392,33 @@ class OnboardingService:
                         error_rows.append({"row_number": row_number, "identifier": identifier, "field": "unit_name", "error": msg})
                         continue
 
+                # A local government name is only unique within its state.
+                state_of_origin_id = None
+                local_govt_id = None
+                origin_error: tuple[str, str] | None = None
+                if validated.state_of_origin:
+                    state_of_origin_id = state_cache.get(self._location_key(validated.state_of_origin))
+                    if not state_of_origin_id:
+                        origin_error = ("state_of_origin", f"State '{validated.state_of_origin}' does not exist.")
+                    elif validated.local_govt:
+                        local_govt_id = local_govt_cache.get(
+                            (state_of_origin_id, self._location_key(validated.local_govt))
+                        )
+                        if not local_govt_id:
+                            origin_error = (
+                                "local_govt",
+                                f"Local government '{validated.local_govt}' is not in "
+                                f"state '{validated.state_of_origin}'.",
+                            )
+                elif validated.local_govt:
+                    origin_error = ("state_of_origin", "A local government requires a state of origin.")
+                if origin_error:
+                    field, msg = origin_error
+                    failure_count += 1
+                    db_errors.append(OnboardingError(batch_id=batch_id, row_number=row_number, row_identifier=identifier, field_name=field, error_message=msg))
+                    error_rows.append({"row_number": row_number, "identifier": identifier, "field": field, "error": msg})
+                    continue
+
                 # Mark seen to prevent duplicate collisions later in the same file
                 seen_ippis.add(validated.ippis_number)
                 seen_usernames.add(validated.username)
@@ -403,6 +460,8 @@ class OnboardingService:
                     salary_structure=validated.salary_structure,
                     department_id=department_id,
                     unit_id=unit_id,
+                    state_of_origin_id=state_of_origin_id,
+                    local_govt_id=local_govt_id,
                     date_of_birth=validated.date_of_birth,
                     date_of_first_appointment=validated.date_of_first_appointment,
                     date_of_confirmation=validated.date_of_confirmation,

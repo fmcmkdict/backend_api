@@ -2,9 +2,11 @@ from datetime import datetime, timezone
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from src.models.role import Role
 from src.models.user import User
+from src.schemas.user import UserUpdate
 from src.services.user import UserService
 
 
@@ -20,6 +22,15 @@ class UserRepositoryStub:
     ) -> tuple[int, list[User]]:
         self.page_call = {"search": search, "skip": skip, "limit": limit}
         return (41, [self.user] if self.user is not None else [])
+
+    async def get_by_ippi_number(self, ippis_number: str) -> User | None:
+        return None
+
+    async def get_by_file_number(self, file_number: str) -> User | None:
+        return None
+
+    async def get_by_pfa_pin(self, pfa_pin: str) -> User | None:
+        return None
 
     async def get_by_id(self, user_id: int) -> User | None:
         return self.user if self.user is not None and self.user.id == user_id else None
@@ -135,3 +146,41 @@ async def test_list_users_treats_blank_search_as_unfiltered() -> None:
 
     assert repository.page_call is not None
     assert repository.page_call["search"] is None
+
+
+@pytest.mark.asyncio
+async def test_update_profile_changes_only_the_fields_sent() -> None:
+    user = create_stored_user()
+    repository = UserRepositoryStub(user, [])
+
+    async def save(saved: User) -> User:
+        return saved
+
+    repository.save = save
+
+    updated = await UserService(repository).update_profile(
+        1, UserUpdate(designation="  Accountant I  "), create_stored_user()
+    )
+
+    assert updated.designation == "Accountant I"
+    assert updated.sur_name == "Example"
+
+
+@pytest.mark.asyncio
+async def test_update_profile_protects_superusers_from_other_admins() -> None:
+    target = create_stored_user()
+    target.is_superuser = True
+    service = UserService(UserRepositoryStub(target, []))
+
+    with pytest.raises(HTTPException) as error:
+        await service.update_profile(1, UserUpdate(sex="Male"), create_stored_user())
+
+    assert error.value.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "payload", [{"sur_name": None}, {"email": "a@example.com"}, {"is_superuser": True}]
+)
+def test_user_update_rejects_protected_or_cleared_fields(payload: dict) -> None:
+    with pytest.raises(ValidationError):
+        UserUpdate(**payload)

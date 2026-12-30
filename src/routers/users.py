@@ -20,8 +20,10 @@ from src.schemas.user import (
     UserAccessRead,
     UserMeRead,
     UserPage,
+    UserProfileRead,
     UserRead,
     UserRoleAssignment,
+    UserUpdate,
 )
 from src.schemas.workspace import WorkspaceSummary
 from src.services.user import UserService
@@ -33,6 +35,14 @@ UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 ManageSuperuser = Annotated[
     CurrentUser,
     Depends(require_role_and_permission(["system_admin"], ["user:manage"])),
+]
+
+# Full profiles hold personal data, so reading and editing them share one guard.
+ManageProfiles = Annotated[
+    CurrentUser,
+    Depends(require_role_and_permission(
+        ["system_admin", "super_admin", "hr_admin"], ["user:manage"]
+    )),
 ]
 
 @router.get("/me", response_model=UserMeRead)
@@ -105,13 +115,24 @@ async def search_user_by_ippis(
     return await service.get_by_ippis(ippis_number)
 
 
-@router.get("/{user_id}", response_model=UserRead)
+@router.get("/{user_id}", response_model=UserProfileRead)
 async def get_user(
     user_id: int,
     service: UserServiceDep,
-    _: Annotated[CurrentUser, Depends(require_permission("user:manage"))],
-) -> UserRead:
+    _: ManageProfiles,
+) -> UserProfileRead:
     return await service.get(user_id)
+
+
+@router.patch("/{user_id}", response_model=UserProfileRead)
+async def update_user(
+    user_id: int,
+    data: UserUpdate,
+    service: UserServiceDep,
+    admin: ManageProfiles,
+) -> UserProfileRead:
+    """Edit a user's profile. Send only the fields to change."""
+    return await service.update_profile(user_id, data, admin)
 
 
 @router.post("/{user_id}/roles", response_model=UserRead)
