@@ -156,10 +156,9 @@ Creates a new user record in the database. Returns the newly created user withou
 | :--- | :--- | :--- | :--- | :--- |
 | `sur_name` | string | **Yes** | 2 - 100 characters | User surname |
 | `first_name` | string | **Yes** | 2 - 100 characters | User first name |
-| `username` | string | **Yes** | 2 - 50 characters, unique | System username |
 | `email` | string | **Yes** | Valid email format, unique | Email address |
 | `password` | string | **Yes** | 8 - 128 characters | Raw password (will be hashed) |
-| `ippis_number` | string \| null | No | 1 - 100 characters, unique | Government IPPIS identifier |
+| `ippis_number` | string | **Yes** | 3 - 50 characters, unique | Government IPPIS identifier. Also becomes the username, exactly as sent |
 | `sex` | string \| null | No | 1 - 10 characters | Gender / sex |
 | `file_number` | string \| null | No | 1 - 100 characters, unique | Employee file number |
 | `designation` | string \| null | No | 1 - 100 characters | Job designation / position |
@@ -175,7 +174,6 @@ Creates a new user record in the database. Returns the newly created user withou
 {
   "sur_name": "Turing",
   "first_name": "Alan",
-  "username": "aturing",
   "email": "alan.turing@example.com",
   "password": "SecurePassword123!",
   "ippis_number": "IPPIS-90210",
@@ -199,7 +197,7 @@ Creates a new user record in the database. Returns the newly created user withou
     "sur_name": "Turing",
     "first_name": "Alan",
     "other_name": null,
-    "username": "aturing",
+    "username": "IPPIS-90210",
     "email": "alan.turing@example.com",
     "is_active": true,
     "is_superuser": false,
@@ -216,7 +214,7 @@ Creates a new user record in the database. Returns the newly created user withou
   ```
 - **`401 Unauthorized`**: Missing or invalid Bearer token.
 - **`403 Forbidden`**: Caller lacks `system_admin` role or `user:manage` permission.
-- **`409 Conflict`**: `"A user with this username already exists."`
+- **`409 Conflict`**: `"A user with this IPPIS number already exists."` or `"An account with this username (the IPPIS number) already exists."`
 - **`422 Unprocessable Entity`**: Request validation error.
 
 ---
@@ -250,7 +248,7 @@ Verifies user credentials and returns a JSON Web Token pair (access token and re
 **Example Request Body**:
 ```json
 {
-  "username": "aturing",
+  "username": "IPPIS-90210",
   "password": "SecurePassword123!"
 }
 ```
@@ -1015,6 +1013,7 @@ Lists one state's local governments, ordered by name. Any signed-in user.
 
 - **`POST /api/v1/auth/register`** (and `demo_user_register`) accept optional `state_of_origin_id` and `local_govt_id`, taken from the `/api/v1/locations` endpoints. A state may be sent alone. **`400`** if a local government is sent without a state or is not in that state, or the state does not exist.
 - **User responses** include `state_of_origin` (`{"id", "name"}` or `null`) and `local_govt` (`{"id", "name", "state_id"}` or `null`).
+- **Bulk onboarding** uses each row's `ippis_number` (required, 3–50 characters) as the username. Staff log in with it exactly as written in the file. A `username` column, if present, is ignored.
 - **Bulk onboarding** files accept optional `state_of_origin` and `local_govt` name columns, matched ignoring case and extra spaces. A row with an unknown state, or a local government missing a state or not in it, is reported as a row error.
 
 ---

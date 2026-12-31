@@ -19,8 +19,8 @@ class DemoUserRepositoryStub:
     async def _rollback(self) -> None:
         return None
 
-    async def get_by_username(self, _username: str) -> None:
-        return None
+    async def username_exists(self, _username: str) -> bool:
+        return False
 
     async def get_by_email(self, _email: str) -> None:
         return None
@@ -61,13 +61,14 @@ async def test_register_demo_user_creates_unattributed_user(monkeypatch: pytest.
     data = UserCreate(
         sur_name="Demo",
         first_name="User",
-        username="demo-user",
+        ippis_number="123456",
     )
 
     result = await service.register_demo_user(data)
 
     assert result.user is users.created_user
     assert result.user.created_by_id is None
+    assert result.user.username == "123456"
     assert result.user.must_change_password is True
     assert result.temporary_password is not None
 

@@ -27,7 +27,7 @@ Content-Type: application/json
 {
   "sur_name": "Test",
   "first_name": "User",
-  "username": "testuser1",
+  "ippis_number": "100001",
   "email": "testuser1@example.com",
   "hashed_password": "testpassword1"
 }
@@ -38,7 +38,7 @@ POST http://localhost:8000/api/v1/auth/login
 Content-Type: application/json
 
 {
-  "username": "testuser1",
+  "username": "100001",
   "hashed_password": "testpassword1"
 }
 
@@ -53,7 +53,7 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwiZXhwI
 ###
 # ACCESS CONTROL (roles / permissions) - superuser only
 # Register admin, then run in psql once:
-#   UPDATE users SET is_superuser = true WHERE username = 'admin';
+#   UPDATE users SET is_superuser = true WHERE username = '100002';
 # Log in as admin and paste the access_token over <ADMIN_TOKEN> below.
 # Ids (1, 2, ...) assume a fresh database - adjust them to match your responses.
 
@@ -65,7 +65,7 @@ Content-Type: application/json
 {
   "sur_name": "Admin",
   "first_name": "Root",
-  "username": "admin",
+  "ippis_number": "100002",
   "email": "admin@example.com",
   "password": "adminpassword1"
 }
@@ -76,7 +76,7 @@ POST http://localhost:8000/api/v1/auth/login
 Content-Type: application/json
 
 {
-  "username": "admin",
+  "username": "100002",
   "hashed_password": "adminpassword1"
 }
 
@@ -88,7 +88,7 @@ Content-Type: application/json
 {
   "sur_name": "Lovelace",
   "first_name": "Ada",
-  "username": "ada",
+  "ippis_number": "100003",
   "email": "ada@example.com",
   "password": "adapassword1"
 }
@@ -105,7 +105,7 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidHlwZ
 {
   "sur_name": "Turing",
   "first_name": "Alan",
-  "username": "alan",
+  "ippis_number": "100004",
   "email": "alan@example.com",
   "password": "alanpassword1"
 }
@@ -121,7 +121,7 @@ Content-Type: application/json
 {
   "sur_name": "Johnson",
   "first_name": "Grace",
-  "username": "grace",
+  "ippis_number": "100005",
   "email": "grace@example.com",
   "password": "gracepassword1"
 }
@@ -136,7 +136,7 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwidHlwZ
 {
   "sur_name": "Turing",
   "first_name": "Alan",
-  "username": "turingalan",
+  "ippis_number": "100006",
   "email": "turing@example.com",
   "password": "alanpassword1"
 }
@@ -149,7 +149,7 @@ POST https://fmc-enterprise-backend-production.up.railway.app/api/v1/auth/login
 Content-Type: application/json
 
 {
-  "username": "turingalan",
+  "username": "100006",
   "password": "alanpassword1"
 }
 
@@ -186,7 +186,7 @@ POST http://localhost:8000/api/v1/auth/login
 Content-Type: application/json
 
 {
-  "username": "ada",
+  "username": "100003",
   "password": "adapassword1"
 }
 
@@ -451,7 +451,7 @@ Content-Type: application/json
 {
   "sur_name": "Terfa",
   "first_name": "Ada",
-  "username": "aterfa",
+  "ippis_number": "100007",
   "state_of_origin_id": <STATE_ID>,
   "local_govt_id": <LOCAL_GOVT_ID>
 }

@@ -3,13 +3,14 @@
 import csv
 import io
 import logging
+import re
 import secrets
 import string
 from datetime import datetime, timezone
 from typing import Any
 from python_calamine import load_workbook
 from pydantic import ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.security import hash_password
@@ -32,7 +33,6 @@ TEMPLATE_COLUMNS = [
     "first_name",
     "other_name",
     "email",
-    "username",
     "ippis_number",
     "sex",
     "file_number",
@@ -73,7 +73,6 @@ class OnboardingService:
             "first_name": "John",
             "other_name": "Francis",
             "email": "john.doe@example.gov.ng",
-            "username": "jdoe",
             "ippis_number": "IPPIS102938",
             "sex": "Male",
             "file_number": "FN/2026/001",
@@ -96,7 +95,6 @@ class OnboardingService:
             "first_name": "Jane",
             "other_name": "",
             "email": "",  # Example of user without email
-            "username": "jsmith",
             "ippis_number": "IPPIS102939",
             "sex": "Female",
             "file_number": "FN/2026/002",
@@ -150,9 +148,19 @@ class OnboardingService:
                     if val is None or str(val).strip() == "":
                         cleaned_row[h] = None
                     else:
+                        # Excel numbers arrive as floats: 123456 must not become "123456.0".
+                        if isinstance(val, float) and val.is_integer():
+                            val = int(val)
                         cleaned_row[h] = str(val).strip()
                 if any(cleaned_row.values()):
                     records.append(cleaned_row)
+
+        # The IPPIS number is text. A file may still carry "123456.0" as typed or
+        # exported text, so drop that decimal tail for CSV and Excel alike.
+        for record in records:
+            ippis = record.get("ippis_number")
+            if ippis:
+                record["ippis_number"] = re.sub(r"^(\d+)\.0+$", r"\1", ippis)
 
         return records
 
@@ -250,7 +258,7 @@ class OnboardingService:
 
             # 1. Gather identifiers to pre-check existing DB records in a single query
             chunk_ippis = [r.get("ippis_number") for r in chunk if r.get("ippis_number")]
-            chunk_usernames = [r.get("username").lower() for r in chunk if r.get("username")]
+            chunk_usernames = [ippis.lower() for ippis in chunk_ippis]
             chunk_emails = [r.get("email").lower() for r in chunk if r.get("email")]
             chunk_files = [r.get("file_number") for r in chunk if r.get("file_number")]
 
@@ -258,7 +266,7 @@ class OnboardingService:
             if chunk_ippis:
                 existing_conditions.append(User.ippis_number.in_(chunk_ippis))
             if chunk_usernames:
-                existing_conditions.append(User.username.in_(chunk_usernames))
+                existing_conditions.append(func.lower(User.username).in_(chunk_usernames))
             if chunk_emails:
                 existing_conditions.append(User.email.in_(chunk_emails))
             if chunk_files:
@@ -287,7 +295,7 @@ class OnboardingService:
             # 2. Validate row by row
             for offset, row_data in enumerate(chunk):
                 row_number = i + offset + 2  # 1-based + 1 for header
-                identifier = row_data.get("ippis_number") or row_data.get("username") or f"Row {row_number}"
+                identifier = row_data.get("ippis_number") or f"Row {row_number}"
 
                 # Pydantic schema validation
                 try:
@@ -321,11 +329,13 @@ class OnboardingService:
                     error_rows.append({"row_number": row_number, "identifier": identifier, "field": "ippis_number", "error": msg})
                     continue
 
-                if validated.username in seen_usernames:
+                # The IPPIS number is the username. Usernames stay unique ignoring case.
+                username = validated.ippis_number
+                if username.lower() in seen_usernames:
                     failure_count += 1
-                    msg = f"Duplicate username '{validated.username}' within file."
-                    db_errors.append(OnboardingError(batch_id=batch_id, row_number=row_number, row_identifier=identifier, field_name="username", error_message=msg))
-                    error_rows.append({"row_number": row_number, "identifier": identifier, "field": "username", "error": msg})
+                    msg = f"Duplicate IPPIS number '{username}' within file."
+                    db_errors.append(OnboardingError(batch_id=batch_id, row_number=row_number, row_identifier=identifier, field_name="ippis_number", error_message=msg))
+                    error_rows.append({"row_number": row_number, "identifier": identifier, "field": "ippis_number", "error": msg})
                     continue
 
                 if validated.email and validated.email.lower() in seen_emails:
@@ -350,11 +360,11 @@ class OnboardingService:
                     error_rows.append({"row_number": row_number, "identifier": identifier, "field": "ippis_number", "error": msg})
                     continue
 
-                if validated.username in existing_usernames_set:
+                if username.lower() in existing_usernames_set:
                     failure_count += 1
-                    msg = f"Username '{validated.username}' already exists in database."
-                    db_errors.append(OnboardingError(batch_id=batch_id, row_number=row_number, row_identifier=identifier, field_name="username", error_message=msg))
-                    error_rows.append({"row_number": row_number, "identifier": identifier, "field": "username", "error": msg})
+                    msg = f"An account with username '{username}' (the IPPIS number) already exists."
+                    db_errors.append(OnboardingError(batch_id=batch_id, row_number=row_number, row_identifier=identifier, field_name="ippis_number", error_message=msg))
+                    error_rows.append({"row_number": row_number, "identifier": identifier, "field": "ippis_number", "error": msg})
                     continue
 
                 if validated.email and validated.email.lower() in existing_emails_set:
@@ -421,7 +431,7 @@ class OnboardingService:
 
                 # Mark seen to prevent duplicate collisions later in the same file
                 seen_ippis.add(validated.ippis_number)
-                seen_usernames.add(validated.username)
+                seen_usernames.add(username.lower())
                 if validated.email:
                     seen_emails.add(validated.email.lower())
                 if validated.file_number:
@@ -441,7 +451,7 @@ class OnboardingService:
                     must_change = True
                     credentials_export_rows.append({
                         "ippis_number": validated.ippis_number,
-                        "username": validated.username,
+                        "username": username,
                         "full_name": full_name,
                         "temporary_password": temp_pwd,
                     })
@@ -451,7 +461,7 @@ class OnboardingService:
                     first_name=validated.first_name,
                     other_name=validated.other_name,
                     email=validated.email.lower() if validated.email else None,
-                    username=validated.username,
+                    username=username,
                     ippis_number=validated.ippis_number,
                     sex=validated.sex,
                     file_number=validated.file_number,

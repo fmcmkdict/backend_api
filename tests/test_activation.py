@@ -108,7 +108,7 @@ VERIFIED = {"identity_verified": True, "reason": "Verified in person, case HR-12
 async def pending_account(sessions):
     async with sessions() as db:
         result = await AuthService(UserRepository(db)).register_demo_user(UserCreate(
-            sur_name="Example", first_name="Staff", username="pending", email="pending@example.org"
+            sur_name="Example", first_name="Staff", ippis_number="pending", email="pending@example.org"
         ))
         invitation = (await db.scalars(select(AccountActivationToken))).one()
         return BASE + f"/users/{result.user.id}", create_activation_token(invitation.id)
@@ -209,7 +209,7 @@ async def test_legacy_review_expiry_and_duplicate_rollback(client, sessions, pen
 async def test_registration_resend_and_concurrent_consumption(client, sessions, monkeypatch):
     async with sessions() as db:
         result = await AuthService(UserRepository(db)).register_demo_user(UserCreate(
-            sur_name="Staff", first_name="One", username="staff1", email="staff1@example.org"
+            sur_name="Staff", first_name="One", ippis_number="staff1", email="staff1@example.org"
         ))
         user_id = result.user.id
     assert result.activation_email_sent
@@ -300,9 +300,9 @@ async def test_competing_temporary_logins_and_reissue(client, staff_http, pendin
 
 @pytest.mark.asyncio
 async def test_bulk_expiry_and_legacy_counts(client, sessions, monkeypatch):
-    records = (b"sur_name,first_name,username,ippis_number,email\n"
-               b"Test,Bulk,bulk1,12345,bulk1@example.org\n"
-               b"Test,Temp,temp1,12346,\n")
+    records = (b"sur_name,first_name,ippis_number,email\n"
+               b"Test,Bulk,12345,bulk1@example.org\n"
+               b"Test,Temp,12346,\n")
     monkeypatch.setattr(onboarding, "fetch_file_content", AsyncMock(return_value=records))
     monkeypatch.setattr(onboarding, "upload_raw_file", AsyncMock(return_value={}))
     async with sessions() as db:
@@ -325,7 +325,7 @@ async def test_bulk_expiry_and_legacy_counts(client, sessions, monkeypatch):
     assert batch_summary["total_accounts"] == 2 and batch_summary["not_required"] == 1
     assert batch_summary["expired"] == 1 and batch_summary["valid_outstanding_tokens"] == 0
     page = (await client.get(BASE + f"/activations?status=EXPIRED&batch_id={batch_id}")).json()
-    assert page["total"] == 1 and page["items"][0]["username"] == "bulk1"
+    assert page["total"] == 1 and page["items"][0]["username"] == "12345"
     assert (await client.post(ACTIVATE, json={"token": token, "password": "NewPass123!"})).status_code == 401
     assert (await client.get(BASE + "/batches/999/activation-summary")).status_code == 404
 
@@ -334,7 +334,7 @@ async def test_bulk_expiry_and_legacy_counts(client, sessions, monkeypatch):
 async def test_blocked_recipient_changed_email_and_queue_failure(client, sessions):
     async with sessions() as db:
         result = await AuthService(UserRepository(db)).register_demo_user(UserCreate(
-            sur_name="Staff", first_name="Two", username="staff2", email="staff2@example.org"
+            sur_name="Staff", first_name="Two", ippis_number="staff2", email="staff2@example.org"
         ))
         user = result.user
         user.is_active = False

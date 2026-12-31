@@ -29,8 +29,7 @@ class AccountActivationToken(Base):
     __tablename__ = "account_activation_tokens"
     __table_args__ = (
         Index("uq_current_activation", "user_id", unique=True,
-              postgresql_where=text("revoked_at IS NULL"),
-              sqlite_where=text("revoked_at IS NULL")),
+              postgresql_where=text("revoked_at IS NULL")),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
