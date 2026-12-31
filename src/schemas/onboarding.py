@@ -10,8 +10,8 @@ class BulkUserRow(BaseModel):
     first_name: str = Field(min_length=2, max_length=100)
     other_name: str | None = Field(default=None, max_length=100)
     email: EmailStr | None = None
-    username: str = Field(min_length=2, max_length=50)
-    ippis_number: str = Field(min_length=3, max_length=100)
+    # Doubles as the username, so it must fit the username column.
+    ippis_number: str = Field(min_length=3, max_length=50)
     sex: str | None = Field(default=None, max_length=10)
     file_number: str | None = Field(default=None, max_length=100)
     designation: str | None = Field(default=None, max_length=100)
@@ -34,14 +34,6 @@ class BulkUserRow(BaseModel):
         cleaned = str(v).strip()
         if not cleaned:
             raise ValueError("IPPIS number cannot be empty or whitespace.")
-        return cleaned
-
-    @field_validator("username")
-    @classmethod
-    def validate_username(cls, v: str) -> str:
-        cleaned = str(v).strip().lower()
-        if len(cleaned) < 2:
-            raise ValueError("Username must be at least 2 characters.")
         return cleaned
 
 

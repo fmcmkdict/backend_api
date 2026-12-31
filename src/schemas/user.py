@@ -45,15 +45,19 @@ class UserBase(BaseModel):
     # full_name: str | None = None
 
 
-class UserCreate(UserBase):
+class UserCreate(BaseModel):
     """Staff record an admin submits to onboard one user.
 
     No password is accepted. An email address receives an activation link;
     a record without one is issued a temporary password in the response.
+    The IPPIS number becomes the username.
     """
 
+    sur_name: str = Field(min_length=2, max_length=100)
+    first_name: str = Field(min_length=2, max_length=100)
     email: EmailStr | None = None
-    ippis_number: str | None = Field(default=None, min_length=1, max_length=100)
+    # Doubles as the username, so it must fit the username column.
+    ippis_number: str = Field(min_length=3, max_length=50)
     sex: str | None = Field(default=None, min_length=1, max_length=10)
     file_number: str | None = Field(default=None, min_length=1, max_length=100)
     designation: str | None = Field(default=None, min_length=1, max_length=100)
@@ -84,9 +88,9 @@ class UserCreate(UserBase):
             return None
         return str(value).lower()
 
-    @field_validator("username", mode="before")
+    @field_validator("ippis_number", mode="before")
     @classmethod
-    def strip_username(cls, value: object) -> object:
+    def strip_ippis_number(cls, value: object) -> object:
         if isinstance(value, str):
             return value.strip()
         return value

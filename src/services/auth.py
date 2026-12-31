@@ -88,6 +88,7 @@ class AuthService:
 
         user = User(
             **data.model_dump(),
+            username=data.ippis_number,
             hashed_password=hash_password(plain_password),
             must_change_password=must_change_password,
             is_active=True,
@@ -122,20 +123,21 @@ class AuthService:
         )
 
     async def _reject_duplicates(self, data: UserCreate) -> None:
-        if await self.users.get_by_username(data.username) is not None:
+        if await self.users.get_by_ippi_number(data.ippis_number) is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="A user with this username already exists.",
+                detail="A user with this IPPIS number already exists.",
+            )
+        # Another account may hold this value as a username without this IPPIS number.
+        if await self.users.username_exists(data.ippis_number):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this username (the IPPIS number) already exists.",
             )
         if data.email and await self.users.get_by_email(data.email) is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="A user with this email already exists.",
-            )
-        if data.ippis_number and await self.users.get_by_ippi_number(data.ippis_number) is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="A user with this IPPIS number already exists.",
             )
         if data.file_number and await self.users.get_by_file_number(data.file_number) is not None:
             raise HTTPException(
