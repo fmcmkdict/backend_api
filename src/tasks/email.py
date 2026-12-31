@@ -55,9 +55,11 @@ async def send_activation_email(invitation_id: str) -> None:
     <html>
     <head><meta charset="utf-8"></head>
     <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333333; max-width: 600px; margin: 0 auto; padding: 20px;">
-        <h2 style="color: #1e3a8a;">Welcome to ALIS, {escape(full_name)}!</h2>
-        <p>Your staff account has been created on the Automated Leave & Information System (ALIS).</p>
-        <p>Please click the button below to set up your password and access your staff profile and payslips:</p>
+        <h2 style="color: #1e3a8a;">Welcome aboard the FMC Makurdi Staff e-portal, {escape(full_name)}!</h2>
+        <p>Your staff account has been created on the enterprise platform.</p>
+        <p>Note that your username is your : <strong>IPPIS number</strong></p>
+        <p>Please click the button below to set up your password and access your staff portal:</p>
+        <p>Do not share this link and your credentials with anyone. It is unique to you and will expire in 7 days.</p>
         <p style="margin: 25px 0;">
             <a href="{activation_link}" 
                style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
