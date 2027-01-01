@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.security import utc_now
 from src.models.onboarding import AccountActivationToken, OnboardingBatch
 from src.models.user import User
+from src.repositories.user import UserRepository
 from src.schemas.onboarding import ActivationPage, ActivationRead, ActivationStatus, ActivationSummary
 
 
@@ -13,7 +14,7 @@ class ActivationRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def _accounts(self, batch_id: int | None):
+    async def _accounts(self, batch_id: int | None, search: str | None = None):
         if batch_id is not None and not await self.db.scalar(
             select(OnboardingBatch.id).where(OnboardingBatch.id == batch_id)
         ):
@@ -51,6 +52,8 @@ class ActivationRepository:
         ).outerjoin(token, and_(token.user_id == User.id, token.revoked_at.is_(None)))
         if batch_id is not None:
             query = query.where(User.onboarding_batch_id == batch_id)
+        if search:
+            query = query.where(UserRepository.search_condition(search))
         return query.subquery()
 
     async def summary(self, batch_id: int | None) -> ActivationSummary:
@@ -75,8 +78,9 @@ class ActivationRepository:
         skip: int,
         limit: int,
         has_valid_token: bool | None = None,
+        search: str | None = None,
     ) -> ActivationPage:
-        accounts = await self._accounts(batch_id)
+        accounts = await self._accounts(batch_id, search.strip() if search else None)
         query = select(accounts)
         if status:
             query = query.where(accounts.c.activation_status == status.value)

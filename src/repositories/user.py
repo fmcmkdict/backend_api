@@ -95,7 +95,7 @@ class UserRepository:
     )
 
     @staticmethod
-    def _search_condition(search: str):
+    def search_condition(search: str):
         """Case-insensitive partial match on the fields an admin would type.
 
         LIKE wildcards in the term are escaped, so a search for "50%" looks for
@@ -116,7 +116,7 @@ class UserRepository:
         limit: int = 5,
     ) -> tuple[int, list[User]]:
         """Return the total number of matching users and one page of them."""
-        conditions = [self._search_condition(search)] if search else []
+        conditions = [self.search_condition(search)] if search else []
 
         total = await self.db.scalar(
             select(func.count()).select_from(User).where(*conditions)
