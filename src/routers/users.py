@@ -37,7 +37,7 @@ ManageSuperuser = Annotated[
     Depends(require_role_and_permission(["system_admin"], ["user:manage"])),
 ]
 
-# Full profiles hold personal data, so reading and editing them share one guard.
+# Reading or editing another user's profile requires the same admin guard.
 ManageProfiles = Annotated[
     CurrentUser,
     Depends(require_role_and_permission(
@@ -50,7 +50,7 @@ async def read_me(
     current_user: ActiveUser,
     workspaces: Annotated[WorkspaceService, Depends(get_workspace_service)],
 ) -> UserMeRead:
-    """Return the currently logged-in user.
+    """Return the signed-in user's full profile, roles, permissions and workspaces.
 
     The caller is the user in the access_token cookie. Send the request with
     credentials so the browser attaches that cookie. No Authorization header.

@@ -324,10 +324,41 @@ async def test_bulk_expiry_and_legacy_counts(client, sessions, monkeypatch):
     batch_summary = (await client.get(BASE + f"/batches/{batch_id}/activation-summary")).json()
     assert batch_summary["total_accounts"] == 2 and batch_summary["not_required"] == 1
     assert batch_summary["expired"] == 1 and batch_summary["valid_outstanding_tokens"] == 0
-    page = (await client.get(BASE + f"/activations?status=EXPIRED&batch_id={batch_id}")).json()
+    page = (await client.get(BASE + f"/activations?status=EXPIRED&batch_id={batch_id}&search=BuLk")).json()
     assert page["total"] == 1 and page["items"][0]["username"] == "12345"
+    filtered = await client.get(BASE + "/activations", params={
+        "search": "legacy", "batch_id": batch_id, "has_valid_token": False,
+    })
+    assert filtered.json() == {"total": 0, "items": []}
     assert (await client.post(ACTIVATE, json={"token": token, "password": "NewPass123!"})).status_code == 401
     assert (await client.get(BASE + "/batches/999/activation-summary")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_activation_search_fields_and_pagination(client, sessions):
+    async with sessions() as db:
+        db.add_all([
+            User(first_name="Alice", sur_name="Nelson", other_name="Helen", username="a_jones",
+                 email="alias@example.org", ippis_number="12345", file_number="HR-50%",
+                 hashed_password="unused"),
+            User(first_name="Alina", sur_name="Brown", username="aXjones", hashed_password="unused"),
+            User(first_name="Ann", sur_name="Smith", username="other", hashed_password="unused"),
+        ])
+        await db.commit()
+
+    async def search(term, **filters):
+        response = await client.get(BASE + "/activations", params={"search": term, **filters})
+        assert response.status_code == 200
+        return response.json()
+
+    for term in (" NeLsOn ", "LIC", "hele", "a_j", "ALIAS@", "234", "HR-", "%"):
+        page = await search(term)
+        assert page["total"] == 1 and page["items"][0]["username"] == "a_jones"
+    page = await search("Ali", skip=1, limit=1)
+    assert page["total"] == 2 and page["items"][0]["username"] == "aXjones"
+    assert (await search("  "))["total"] == 3
+    assert await search("missing") == {"total": 0, "items": []}
+    assert (await client.get(BASE + "/activations", params={"search": "a" * 101})).status_code == 422
 
 
 @pytest.mark.asyncio

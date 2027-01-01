@@ -340,6 +340,10 @@ Cookie: access_token=<ADMIN_SESSION_COOKIE>
 GET http://localhost:8000/api/v1/onboarding/activations?status=PENDING&has_valid_token=true&skip=0&limit=50
 Cookie: access_token=<ADMIN_SESSION_COOKIE>
 
+### Search activations by name, username, email, IPPIS or file number
+GET http://localhost:8000/api/v1/onboarding/activations?search=staff&status=PENDING&skip=0&limit=10
+Cookie: access_token=<ADMIN_SESSION_COOKIE>
+
 ### 7. Activation progress for one bulk upload
 GET http://localhost:8000/api/v1/onboarding/batches/1/activation-summary
 Cookie: access_token=<ADMIN_SESSION_COOKIE>

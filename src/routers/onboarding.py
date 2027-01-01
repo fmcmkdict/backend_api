@@ -179,10 +179,19 @@ async def list_activations(
     has_valid_token: bool | None = None,
     batch_id: int | None = Query(None, gt=0),
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(10, ge=1, le=50),
+    search: str | None = Query(
+        None,
+        max_length=100,
+        description=(
+            "Case-insensitive partial match on surname, first name, other name, "
+            "username, email, IPPIS number or file number. Blank returns all filtered accounts."
+        ),
+    ),
 ) -> ActivationPage:
+    """List matching accounts. The total includes all matches before pagination."""
     return await ActivationRepository(db).list_accounts(
-        batch_id, status, skip, limit, has_valid_token
+        batch_id, status, skip, limit, has_valid_token, search=search
     )
 
 

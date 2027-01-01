@@ -12,7 +12,7 @@ User becomes a JSON-safe UserRead.
 """
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, PositiveInt, field_validator
+from pydantic import AliasPath, BaseModel, ConfigDict, EmailStr, Field, PositiveInt, field_validator
 
 from src.schemas.location import LocalGovtRead, StateRead
 from src.schemas.workspace import WorkspaceSummary
@@ -168,12 +168,6 @@ class UserPage(BaseModel):
     items: list[UserRead]
 
 
-class UserMeRead(UserRead):
-    role_names: list[str]
-    permission_names: list[str]
-    workspaces: list[WorkspaceSummary] = Field(default_factory=list)
-
-
 class UserProfileRead(UserRead):
     """A user with every editable profile field."""
 
@@ -188,9 +182,19 @@ class UserProfileRead(UserRead):
     date_of_confirmation: datetime | None = None
     date_of_last_promotion: datetime | None = None
     department_id: int | None = None
+    department_name: str | None = Field(default=None, validation_alias=AliasPath("department", "name"))
     unit_id: int | None = None
+    unit_name: str | None = Field(default=None, validation_alias=AliasPath("unit", "name"))
     pfa: str | None = None
     pfa_pin: str | None = None
+
+
+class UserMeRead(UserProfileRead):
+    """The signed-in user's profile, access rights and available workspaces."""
+
+    role_names: list[str]
+    permission_names: list[str]
+    workspaces: list[WorkspaceSummary] = Field(default_factory=list)
 
 
 class UserAccessRead(UserRead):
