@@ -87,7 +87,7 @@ This link is valid for 7 days.
     try:
         result = await mailtrap_client.send_email(
             to_email=to_email,
-            subject="Activate your ALIS Staff Account",
+            subject="Activate Staff Account",
             html_body=html_content,
             text_body=text_content,
         )
