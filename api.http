@@ -427,17 +427,9 @@ GET http://localhost:8000/api/v1/users?search=doe&limit=10
 Origin: http://localhost:3000
 
 ### LOCATIONS
-### Create states and local governments from a spreadsheet. Safe to repeat.
-POST http://localhost:8000/api/v1/locations/upload
+### Fetch and store all states and local governments. Safe to repeat.
+POST http://localhost:8000/api/v1/locations/localemappings
 Origin: http://localhost:3000
-Content-Type: multipart/form-data; boundary=locations
-
---locations
-Content-Disposition: form-data; name="file"; filename="Nigeria_States_and_LGAs.xlsx"
-Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
-
-< ./src/models/Nigeria_States_and_LGAs.xlsx
---locations--
 
 ### All states.
 GET http://localhost:8000/api/v1/locations/states

@@ -1,11 +1,6 @@
-"""Import states and local governments from a spreadsheet."""
-
-import csv
-import io
+"""Import states and local governments."""
 
 from fastapi import HTTPException, status
-from pydantic import ValidationError
-from python_calamine import load_workbook
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,8 +9,9 @@ from src.models.state import State
 from src.repositories.location import LocationRepository
 from src.schemas.location import LocationImportResult, LocationRow
 
-REQUIRED_COLUMNS = ("state_name", "lga_name")
-MAX_REPORTED_ERRORS = 20
+# Misspellings in the source data, corrected so that names typed correctly in
+# bulk onboarding files still match.
+STATE_SPELLINGS = {"Nassarawa": "Nasarawa"}
 
 
 def _clean(value: object) -> str:
@@ -58,55 +54,26 @@ class LocationService:
         return await self.locations.list_local_govts(state_id)
 
     @staticmethod
-    def parse_file(content: bytes, filename: str) -> list[LocationRow]:
-        """Read every data row. One bad row rejects the whole file."""
-        try:
-            if filename.lower().endswith(".csv"):
-                table = list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
-            else:
-                workbook = load_workbook(io.BytesIO(content))
-                table = workbook.get_sheet_by_index(0).to_python(skip_empty_area=False)
-        except Exception as exc:  # calamine raises several unrelated types
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, "The file could not be read."
-            ) from exc
-
-        headers = [_clean(h).lower().replace(" ", "_") for h in table[0]] if table else []
-        missing = [column for column in REQUIRED_COLUMNS if column not in headers]
-        if missing:
-            raise _unprocessable(f"Missing column(s): {', '.join(missing)}.")
-        positions = {column: headers.index(column) for column in REQUIRED_COLUMNS}
-
+    def parse_mapping(mapping: dict[str, list[str]]) -> list[LocationRow]:
+        """Flatten {state: [local governments]} into rows. One bad name rejects all."""
         rows: list[LocationRow] = []
-        errors: list[dict[str, object]] = []
-        for number, cells in enumerate(table[1:], start=2):
-            values = {
-                column: _clean(cells[index]) if index < len(cells) else ""
-                for column, index in positions.items()
-            }
-            if not any(values.values()):
-                continue
-            try:
-                rows.append(LocationRow(**values))
-            except ValidationError as exc:
-                error = exc.errors()[0]
-                errors.append(
-                    {"row": number, "field": error["loc"][0], "error": error["msg"]}
-                )
-
-        if errors:
-            raise _unprocessable(errors[:MAX_REPORTED_ERRORS])
+        for state_name, lga_names in mapping.items():
+            state = _clean(state_name)
+            state = STATE_SPELLINGS.get(state, state)
+            rows.extend(
+                LocationRow(state_name=state, lga_name=_clean(name)) for name in lga_names
+            )
         if not rows:
-            raise _unprocessable("The file has no data rows.")
+            raise ValueError("The location data is empty.")
         return rows
 
     async def import_locations(self, rows: list[LocationRow]) -> LocationImportResult:
         """Create the states and local governments that are not stored yet.
 
-        Names are compared without regard to case, so re-uploading a file, or
-        one that spells "Obi" as "OBI", adds nothing twice. All or nothing.
+        Names are compared without regard to case, so running the import again, or
+        a source that spells "Obi" as "OBI", adds nothing twice. All or nothing.
         """
-        # casefolded names -> first spelling seen in the file
+        # casefolded names -> first spelling seen in the data
         states_in_file: dict[str, str] = {}
         pairs: dict[tuple[str, str], str] = {}
         for row in rows:
@@ -139,7 +106,7 @@ class LocationService:
             await self.locations.rollback()
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                "Locations changed during the import. Upload the file again.",
+                "Locations changed during the import. Run it again.",
             ) from None
 
         return LocationImportResult(
