@@ -8,7 +8,7 @@ LocationName = Annotated[str, StringConstraints(min_length=2, max_length=100)]
 
 
 class LocationRow(BaseModel):
-    """One spreadsheet row: a local government and the state it belongs to."""
+    """A local government and the state it belongs to."""
 
     state_name: LocationName
     lga_name: LocationName
@@ -35,3 +35,8 @@ class LocationImportResult(BaseModel):
     local_govts_created: int
     local_govts_existing: int
     duplicate_rows: int
+
+
+class LocaleMappingQueued(BaseModel):
+    task_id: str
+    message: str

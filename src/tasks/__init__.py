@@ -13,12 +13,13 @@ from src.payslips.tasks import (
     upload_payslip_to_cloudinary,
 )
 from src.tasks.email import send_activation_email
-from src.tasks.onboarding import process_bulk_onboarding
+from src.tasks.onboarding import process_bulk_onboarding, sync_locale_mappings
 from src.tasks.scheduled import purge_stale_onboarding_files
 
 __all__ = [
     "send_activation_email",
     "process_bulk_onboarding",
+    "sync_locale_mappings",
     "purge_stale_onboarding_files",
     "process_payroll_batch",
     "upload_payslip_to_cloudinary",

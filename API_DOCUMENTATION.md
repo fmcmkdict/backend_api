@@ -982,17 +982,17 @@ Located in `src/routers/todos.py`, this file serves as a reference implementatio
 
 ## Locations (`/api/v1/locations`)
 
-### POST `/api/v1/locations/upload`
-Creates states and their local governments from one `.xlsx`, `.xls` or `.csv` file (first sheet, max 2 MB) with the columns `state_name` and `lga_name`.
+### POST `/api/v1/locations/localemappings`
+Queues a background job that fetches every state and its local governments from [nigeria-geojson-data](https://temikeezy.github.io/nigeria-geojson-data/data/lgas.json) and stores them. Safe to repeat: existing entries are not duplicated. The source's `Nassarawa` is stored as `Nasarawa`.
 
-- **Access Guard**: role `system_admin`, `super_admin` or `hr_admin` with permission `user:manage` (or Superuser).
-- **Request**: `multipart/form-data` with the file in the `file` field.
-- Entries already stored are skipped, comparing names without regard to case, so the file can be uploaded again. One invalid row rejects the whole file.
-- **`200 OK`**:
+- **Requires**: Role `system_admin` or `hr` AND Permission `user:manage` (or Superuser). No request body.
+- **Response**: `202 Accepted`
   ```json
-  {"states_created": 37, "states_existing": 0, "local_govts_created": 774, "local_govts_existing": 0, "duplicate_rows": 0}
+  { "task_id": "...", "message": "Fetching states and local governments in the background." }
   ```
-- **`400`** unreadable or unsupported file, **`409`** concurrent import, **`413`** too large, **`422`** missing columns, no data or invalid rows, **`401`** / **`403`**.
+- The job runs on the `onboarding` queue. Its result is written to the worker log; check with `GET /api/v1/locations/states`.
+
+---
 
 ### GET `/api/v1/locations/states`
 Lists every state, ordered by name. Any signed-in user.

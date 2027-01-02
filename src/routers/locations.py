@@ -2,16 +2,16 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.concurrency import run_in_threadpool
+from fastapi import APIRouter, Depends, status
 
 from src.core.deps import (
     CurrentUser,
     get_location_service,
     require_role_and_permission,
 )
-from src.schemas.location import LocalGovtRead, LocationImportResult, StateRead
+from src.schemas.location import LocalGovtRead, LocaleMappingQueued, StateRead
 from src.services.location import LocationService
+from src.tasks.onboarding import sync_locale_mappings
 
 router = APIRouter(prefix="/locations", tags=["locations"])
 
@@ -22,10 +22,6 @@ ManageLocations = Annotated[
         ["system_admin",  "hr"], ["user:manage"]
     )),
 ]
-
-ALLOWED_EXTENSIONS = (".xlsx", ".xls", ".csv")
-MAX_FILE_SIZE = 2 * 1024 * 1024  # 2 MB; all of Nigeria is about 20 KB
-
 
 @router.get("/states", response_model=list[StateRead])
 async def list_states(
@@ -46,25 +42,18 @@ async def list_local_govts(
     return await service.list_local_govts(state_id)
 
 
-@router.post("/upload", response_model=LocationImportResult)
-async def upload_locations(
-    service: LocationServiceDep,
-    _: ManageLocations,
-    file: UploadFile = File(..., description="Columns: state_name, lga_name."),
-) -> LocationImportResult:
-    """Create states and their local governments from one spreadsheet.
+@router.post(
+    "/localemappings",
+    response_model=LocaleMappingQueued,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def import_locale_mappings(_: ManageLocations) -> LocaleMappingQueued:
+    """Queue a fetch of all states and local governments.
 
-    Safe to repeat: entries already stored are counted, not duplicated.
+    Safe to repeat: entries already stored are not duplicated.
     """
-    filename = file.filename or ""
-    if not filename.lower().endswith(ALLOWED_EXTENSIONS):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Unsupported file type. Use: {', '.join(ALLOWED_EXTENSIONS)}.",
-        )
-    content = await file.read(MAX_FILE_SIZE + 1)
-    if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File exceeds 2 MB.")
-
-    rows = await run_in_threadpool(service.parse_file, content, filename)
-    return await service.import_locations(rows)
+    task = await sync_locale_mappings.kiq()
+    return LocaleMappingQueued(
+        task_id=task.task_id,
+        message="Fetching states and local governments in the background.",
+    )
