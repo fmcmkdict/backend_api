@@ -179,7 +179,7 @@ async def list_activations(
     has_valid_token: bool | None = None,
     batch_id: int | None = Query(None, gt=0),
     skip: int = Query(0, ge=0),
-    limit: int = Query(10, ge=1, le=50),
+    limit: int = Query(5, ge=1, le=20),
     search: str | None = Query(
         None,
         max_length=100,
